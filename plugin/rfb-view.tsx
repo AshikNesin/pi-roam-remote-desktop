@@ -62,6 +62,7 @@ export function RfbView({
 }) {
 	const target = useRef<HTMLDivElement>(null);
 	const client = useRef<RFB | undefined>(undefined);
+	const pointer = useRef<SVGSVGElement>(null);
 	const [asked, setAsked] = useState<readonly string[] | undefined>(undefined);
 	const [username, setUsername] = useState("");
 	const [password, setPassword] = useState("");
@@ -69,7 +70,30 @@ export function RfbView({
 		const element = target.current;
 		if (element === null) return;
 		onState("connecting");
-		const rfb = new RFB(element, url, { shared: true });
+		// The socket is made here so the host's own messages (text: where the machine's pointer is) can be read beside
+		// the VNC stream; noVNC takes a text message for no bytes.
+		const socket = new WebSocket(url);
+		const onMessage = (event: MessageEvent) => {
+			if (typeof event.data !== "string") return;
+			try {
+				const [x, y] = (JSON.parse(event.data) as { pointer?: [number, number] }).pointer ?? [];
+				if (typeof x === "number" && typeof y === "number") placePointer(x, y);
+			} catch {
+				// not ours
+			}
+		};
+		const placePointer = (x: number, y: number) => {
+			const arrow = pointer.current;
+			const canvas = element.querySelector("canvas");
+			if (arrow === null || canvas === null || control) return;
+			const box = canvas.getBoundingClientRect();
+			const origin = element.getBoundingClientRect();
+			arrow.style.display = x < 0 || x > 1 || y < 0 || y > 1 ? "none" : "block";
+			arrow.style.left = `${box.left - origin.left + x * box.width}px`;
+			arrow.style.top = `${box.top - origin.top + y * box.height}px`;
+		};
+		socket.addEventListener("message", onMessage);
+		const rfb = new RFB(element, socket, { shared: true });
 		client.current = rfb;
 		rfb.viewOnly = !control;
 		rfb.scaleViewport = true;
@@ -90,6 +114,8 @@ export function RfbView({
 		});
 		return () => {
 			client.current = undefined;
+			socket.removeEventListener("message", onMessage);
+			if (pointer.current !== null) pointer.current.style.display = "none";
 			rfb.disconnect();
 		};
 	}, [url, control, onState]);
@@ -101,6 +127,18 @@ export function RfbView({
 	return (
 		<div style={{ position: "relative", width: "100%", height: "100%", minHeight: 320 }}>
 			<div data-remote-desktop-rfb ref={target} style={{ width: "100%", height: "100%" }} />
+			{/* The machine's pointer while watching (the host says where it is). */}
+			<svg
+				aria-hidden="true"
+				data-remote-desktop-pointer
+				height="19"
+				ref={pointer}
+				style={{ position: "absolute", display: "none", pointerEvents: "none" }}
+				viewBox="0 0 12 19"
+				width="12"
+			>
+				<path d="M0.5 0.5v16l3.6-3.4 2.4 5.4 2.2-1-2.4-5.3h5.2z" fill="#fff" stroke="#000" />
+			</svg>
 			{asked !== undefined && (
 				<form
 					onSubmit={(event) => {

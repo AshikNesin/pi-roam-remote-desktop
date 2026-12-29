@@ -1,3 +1,11 @@
+## [0.1.2] - 2026-12-29
+
+### Added
+
+- A watcher sees the Mac's pointer move. macOS sends neither its shape nor its place, so the host reads where it is
+  (a small `osascript`, only while someone watches, no permission needed) and tells the page beside the VNC stream;
+  the page draws an arrow there.
+
 ## [0.1.1] - 2026-12-29
 
 ### Fixed

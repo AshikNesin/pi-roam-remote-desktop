@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-remote-desktop",
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"type": "module",
 	"description": "See and control your Mac from Pi Roam, peer to peer over iroh (and Tailscale), using macOS Screen Sharing.",
 	"license": "Apache-2.0",

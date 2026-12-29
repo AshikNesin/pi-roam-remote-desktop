@@ -27,6 +27,7 @@ let client: Client;
 let sock: string;
 let saved: HostConfig;
 let hostRef: local.HostRef;
+let pointerStops = 0;
 const events: HostEvent[] = [];
 
 const rpc = (request: Omit<RpcRequest, "t" | "v" | "viewer"> & Record<string, unknown>) =>
@@ -78,6 +79,7 @@ function collect(channel: local.LocalChannel) {
 		bytes: (n: number) => until(() => buffer.byteLength >= n, `${n} bytes`),
 		until,
 		send: (bytes: Uint8Array | number[]) => channel.send(encodeFrame(FrameKind.binary, new Uint8Array(bytes))),
+		close: () => channel.close(),
 	};
 }
 
@@ -109,7 +111,18 @@ before(async () => {
 	host = await Host.start({
 		secretKey: SecretKey.generate(),
 		config,
-		backends: [new RfbBackend({ host: "127.0.0.1", port: vnc.port })],
+		backends: [
+			new RfbBackend({
+				host: "127.0.0.1",
+				port: vnc.port,
+				pointer: (listener) => {
+					listener(0.25, 0.75);
+					return () => {
+						pointerStops++;
+					};
+				},
+			}),
+		],
 		screenshot: async (format, width) => {
 			shots.push(width);
 			return { bytes: PNG, mime: format === "jpeg" ? "image/jpeg" : "image/png" };
@@ -211,6 +224,17 @@ describe("rpc", () => {
 });
 
 describe("rfb channel", () => {
+	it("tells a watcher where the machine's pointer is, and stops when it leaves", async () => {
+		const before = pointerStops;
+		const c = collect(await openChannel("rfb", "watch"));
+		await c.until(() => c.frames.some((f) => f.kind === FrameKind.text), "the pointer's place");
+		const text = c.frames.find((f) => f.kind === FrameKind.text);
+		assert.deepEqual(JSON.parse(new TextDecoder().decode(text?.payload)), { pointer: [0.25, 0.75] });
+		c.close();
+		for (let i = 0; i < 100 && pointerStops === before; i++) await new Promise((r) => setTimeout(r, 20));
+		assert.equal(pointerStops, before + 1);
+	});
+
 	it("a watcher sees the screen and its input never arrives", async () => {
 		const c = collect(await openChannel("rfb", "watch"));
 		await rfbHandshake(c);

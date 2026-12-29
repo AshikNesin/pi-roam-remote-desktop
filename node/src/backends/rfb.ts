@@ -10,10 +10,18 @@
 import { connect, type Socket } from "node:net";
 import { FrameKind } from "../../../shared/frames.ts";
 import { CHANNEL_CLOSE } from "../../../shared/protocol.ts";
+import { macPointer, type PointerSource } from "../pointer.ts";
 import { clientSide, RfbSession, RfbStream, serverSide, UpdatePacer, updateRequest } from "./rfb-stream.ts";
 import { type Backend, BackendError, type ChannelSink, type OpenChannel, type OpenOptions } from "./types.ts";
 
-export type RfbOptions = { readonly host: string; readonly port: number };
+export type RfbOptions = {
+	readonly host: string;
+	readonly port: number;
+	/** Where the machine's pointer is, told to watchers beside the stream (default: this Mac's). */
+	readonly pointer?: PointerSource;
+};
+
+const encoder = new TextEncoder();
 
 export class RfbBackend implements Backend {
 	readonly mode = "rfb" as const;
@@ -53,12 +61,21 @@ export class RfbBackend implements Backend {
 		const fromServer = new RfbStream(serverSide(session));
 		const fromViewer = new RfbStream(clientSide(session));
 		let closed = false;
+		let stopPointer = () => {};
 		const end = (code: number, reason: string) => {
 			if (closed) return;
 			closed = true;
+			stopPointer();
 			socket.destroy();
 			sink.close(code, reason);
 		};
+		// A watcher never moves the pointer, so it's told where the machine's is: a text message, which a VNC viewer
+		// takes for no bytes at all.
+		if (options.grant === "watch") {
+			stopPointer = (this.#options.pointer ?? macPointer)((x, y) => {
+				if (!closed) sink.message(FrameKind.text, encoder.encode(JSON.stringify({ pointer: [x, y] })));
+			});
+		}
 		const pacer = new UpdatePacer(() => {
 			// Only between the viewer's whole messages: its stream must be followed, and the init through.
 			if (closed || !session.ready || fromServer.opaque !== undefined || fromViewer.opaque !== undefined)
@@ -86,6 +103,7 @@ export class RfbBackend implements Backend {
 			close: () => {
 				if (closed) return;
 				closed = true;
+				stopPointer();
 				socket.end();
 				socket.destroy();
 			},
