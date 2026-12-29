@@ -53,7 +53,13 @@ async function start(): Promise<void> {
 		return;
 	}
 	await ensureConfigDir();
-	const client = loadOrCreateKey("client").then((secretKey) => Client.start({ secretKey, socketPath: path }));
+	const client = loadOrCreateKey("client").then((secretKey) =>
+		Client.start({
+			secretKey,
+			socketPath: path,
+			log: (line) => console.error(`pi-roam-remote-desktop: ${line}`),
+		}),
+	);
 	slots[SLOT] = { version: VERSION, client };
 	try {
 		await client;

@@ -1,3 +1,23 @@
+## [0.5.0] - 2026-12-30
+
+Making a Screen is now: copy one command from the form, run it on the Mac, press Make.
+
+### Added
+
+- **Invites.** The New Screen form makes an invite and shows it inside the command for the Mac
+  (`npx pi-roam-remote-desktop setup rd1-…`). The command sets the Mac up and waits; Make pairs with it. No code is
+  carried back, and nothing is confirmed twice. `pair rd1-…` does the same on a Mac that's already set up. The old
+  pairing code still works ("Have a pairing code instead?").
+- `setup` leaves a running host of the same version alone, so open Screens stay open.
+
+### Changed
+
+- The pages follow the [Pi Roam plugin design guide](https://rcarmo.github.io/pi-roam-plugins/design): the host's
+  semantic tokens instead of fixed colours, every text translated, labelled fields, commands shown as code with a Copy
+  button, pending buttons, and the plugin's icon in the Plugins list.
+- Opening a Screen no longer asks the host what it serves (it changed what was kept); "Check again" does, when the Mac
+  wasn't sharing its screen.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

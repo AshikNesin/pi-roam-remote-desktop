@@ -1,8 +1,8 @@
 // A screen, live: the host's name and path, its VNC stream through noVNC, and Take control for those with Control.
 // Each connection asks the server for a fresh single-use socket address.
 
-import { Button, Stack, Strong, Text } from "@earendil-works/elanor-react";
-import { ErrorLine, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Button, CodeSnippet, Stack, Strong, Text } from "@earendil-works/elanor-react";
+import { ErrorLine, NotAvailable, type ThingViewProps, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import type { ScreenKind } from "./contract.ts";
@@ -48,28 +48,43 @@ export function ScreenScreen({ held }: ThingViewProps<typeof ScreenKind, typeof 
 		});
 	}, [serves, driving, attempt]);
 
-	// Polls the path while shown.
+	// Polls the path while shown. Opening the view changes nothing kept: what the host serves is asked again only
+	// when a person presses Check again.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: see above
 	useEffect(() => {
 		if (watch === undefined) return;
 		const poll = () => pathing.run(async (ctx) => setPath(await watch.path({}, ctx)));
-		// Once per opening, ask the host what it serves now: whether VNC is up may change.
-		pathing.run(async (ctx) => {
-			try {
-				await watch.refresh({}, ctx);
-			} catch {
-				// the host is away: the live view says so
-			}
-		});
 		poll();
 		const timer = setInterval(poll, 5000);
 		return () => clearInterval(timer);
 	}, []);
 
 	const onState = useCallback((next: ViewerState, detail?: string) => setState({ state: next, detail }), []);
+	const checking = useAction(held);
 
-	if (host.id === "") return <ErrorLine text="This screen isn't paired." />;
-	if (!serves) return <Text>{t("noModes")}</Text>;
+	if (host.id === "") return <NotAvailable />;
+	if (!serves) {
+		return (
+			<Stack align="start" data-remote-desktop-screen gap="small">
+				<Text>{t("noModes")}</Text>
+				<CodeSnippet data-selectable variant="line">
+					pi-roam-remote-desktop doctor
+				</CodeSnippet>
+				{watch !== undefined && (
+					<Button
+						onClick={() => checking.run(async (ctx) => void (await watch.refresh({}, ctx)))}
+						pending={checking.pending}
+					>
+						{t("checkAgain")}
+					</Button>
+				)}
+				<ErrorLine text={checking.error} />
+			</Stack>
+		);
+	}
+	// Why the view closed: one of the viewer's own reasons, or the server's words.
+	const reasons: Record<string, string> = { clean: t("closedClean"), lost: t("closedLost"), refused: t("refused") };
+	const closedText = state.detail === undefined ? undefined : (reasons[state.detail] ?? state.detail);
 
 	return (
 		<Stack align="stretch" data-remote-desktop-screen gap="small" style={{ height: "100%" }}>
@@ -94,19 +109,34 @@ export function ScreenScreen({ held }: ThingViewProps<typeof ScreenKind, typeof 
 						{driving ? t("releaseControl") : t("takeControl")}
 					</Button>
 				)}
-				{state.state === "closed" && <Button onClick={() => setAttempt((n) => n + 1)}>{t("reconnect")}</Button>}
+				{state.state === "closed" && (
+					<Button onClick={() => setAttempt((n) => n + 1)} pending={connecting.pending}>
+						{t("reconnect")}
+					</Button>
+				)}
 			</Stack>
-			{state.state === "closed" && state.detail !== undefined && <Text style={SUBTLE}>{state.detail}</Text>}
+			{state.state === "closed" && closedText !== undefined && <Text style={SUPPORTING}>{closedText}</Text>}
 			<ErrorLine text={connecting.error} />
-			<div style={{ flex: 1, minHeight: 320, background: "#111", borderRadius: 8, overflow: "hidden" }}>
+			<section aria-label={t("screenLabel", host.info.name)} style={WELL}>
 				{url !== undefined && <RfbView control={driving} onState={onState} url={url} />}
-			</div>
-			<Text style={SUBTLE}>{t("words", host.words.join(" "))}</Text>
+			</section>
+			<Text data-selectable style={SUPPORTING}>
+				{t("words", host.words.join(" "))}
+			</Text>
 		</Stack>
 	);
 }
 
-const SUBTLE = { opacity: 0.7, fontSize: "0.875em" } as const;
+// The host's tokens, so the view follows the theme in both colour schemes.
+const SUPPORTING = { color: "var(--semantic-color-text-secondary)" } as const;
+const WELL = {
+	flex: 1,
+	minHeight: 320,
+	background: "var(--semantic-color-background-surface)",
+	border: "1px solid var(--semantic-color-border-secondary)",
+	borderRadius: "var(--semantic-dimension-radius-medium)",
+	overflow: "hidden",
+} as const;
 
 /** A small label beside the screen's name. */
 function Badge({ children, data }: { readonly children: ReactNode; readonly data?: Record<string, string> }) {
@@ -114,11 +144,11 @@ function Badge({ children, data }: { readonly children: ReactNode; readonly data
 		<span
 			{...data}
 			style={{
-				border: "1px solid currentColor",
-				borderRadius: 999,
-				padding: "1px 8px",
+				border: "1px solid var(--semantic-color-border-secondary)",
+				borderRadius: "var(--semantic-dimension-radius-full)",
+				color: "var(--semantic-color-text-secondary)",
+				padding: "1px var(--semantic-dimension-space-gap-small)",
 				fontSize: "0.75em",
-				opacity: 0.8,
 			}}
 		>
 			{children}

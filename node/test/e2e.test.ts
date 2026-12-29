@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { SecretKey } from "@number0/iroh";
 import { encodeFrame, type Frame, FrameKind } from "../../shared/frames.ts";
+import { newInvite, parseInvite } from "../../shared/invite.ts";
 import { parseTicket } from "../../shared/pairing.ts";
 import type { OpenRequest, RpcRequest } from "../../shared/protocol.ts";
 import { RfbBackend } from "../src/backends/rfb.ts";
@@ -190,6 +191,60 @@ describe("pairing", () => {
 	});
 });
 
+describe("an invite", () => {
+	it("pairs the Roam that made it, with nothing to confirm", async () => {
+		const text = newInvite();
+		const second = await Client.start({
+			secretKey: SecretKey.generate(),
+			socketPath: join(home, "c2.sock"),
+			relay: "disabled",
+		});
+		try {
+			let listening = (_rendezvous: string) => {};
+			const rendezvous = new Promise<string>((resolve) => {
+				listening = resolve;
+			});
+			const accepted = host.acceptInvite(text, { onListening: listening });
+			const paired = await local.invite(join(home, "c2.sock"), text, "Invited Roam", await rendezvous);
+			assert.equal(paired.host.id, host.id);
+			assert.equal(paired.info.name, "test-mac");
+			const done = await accepted;
+			assert.equal(done.peer, second.id);
+			assert.equal(done.label, "Invited Roam");
+			assert.deepEqual(done.words, paired.words);
+			assert.ok(saved.allow.some((entry) => entry.id === second.id));
+			// Paired for real: the host answers it.
+			const { reply } = await local.rpc(join(home, "c2.sock"), paired.host, {
+				t: "rpc",
+				v: 1,
+				viewer: "test",
+				op: "info",
+			});
+			assert.equal(reply.t, "ok");
+		} finally {
+			await second.close();
+		}
+	});
+
+	it("turns away a Roam whose proof is for another invite", async () => {
+		const mine = newInvite();
+		let listening = (_rendezvous: string) => {};
+		const rendezvous = new Promise<string>((resolve) => {
+			listening = resolve;
+		});
+		const accepted = host.acceptInvite(mine, { onListening: listening, ttlMs: 3000 });
+		accepted.catch(() => {});
+		// It reaches the rendezvous (told where it is), but holds a different invite.
+		await assert.rejects(local.invite(sock, newInvite(), "Stranger", await rendezvous));
+		await assert.rejects(accepted, /didn't come/);
+	});
+
+	it("refuses text that isn't an invite", async () => {
+		await assert.rejects(host.acceptInvite("rd1-nope"), /isn't an invite/);
+		assert.equal(parseInvite(`${newInvite()} `)?.byteLength, 16);
+	});
+});
+
 describe("rpc", () => {
 	it("tells the host's info", async () => {
 		const { reply } = await rpc({ op: "info" });
@@ -274,7 +329,7 @@ describe("revoke", () => {
 		await c.bytes(12);
 		assert.equal(await host.revoke(client.id), true);
 		await c.until(() => c.ended, "the channel to end");
-		assert.equal(saved.allow.length, 0);
+		assert.ok(!saved.allow.some((entry) => entry.id === client.id));
 		await assert.rejects(rpc({ op: "info" }), (error: local.LocalError) => {
 			assert.equal(error.code, "not-paired");
 			return true;

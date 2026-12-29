@@ -16,9 +16,10 @@ import {
 	EndpointId,
 	EndpointTicket,
 	RelayMode,
-	type SecretKey,
+	SecretKey,
 } from "@number0/iroh";
 import { encodeFrame, FrameKind, FrameReader, jsonFrame, readJson } from "../../shared/frames.ts";
+import { ALPN_INVITE, inviteKey, inviteProof, parseInvite } from "../../shared/invite.ts";
 import { pairingProof, pairingWords, parseTicket } from "../../shared/pairing.ts";
 import {
 	ALPN_PAIR,
@@ -35,9 +36,21 @@ import { FrameWriter, framesOf, readFirstJson } from "./quic.ts";
 
 const encoder = new TextEncoder();
 
+/** How long the helper keeps dialing an invite's endpoint before saying the machine isn't waiting. */
+const INVITE_DIAL_MS = 45_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+	return Promise.race([
+		promise,
+		new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref()),
+	]);
+}
+
 export type LocalRequest =
 	| { readonly op: "whoami" }
 	| { readonly op: "pair"; readonly ticket: string; readonly name: string }
+	/** Pairs through an invite this Roam's page made; `rendezvous` says where to dial without discovery (tests). */
+	| { readonly op: "invite"; readonly invite: string; readonly name: string; readonly rendezvous?: string }
 	| { readonly op: "rpc"; readonly host: HostRef; readonly request: RpcRequest }
 	| { readonly op: "open"; readonly host: HostRef; readonly request: OpenRequest }
 	| { readonly op: "status"; readonly host: HostRef };
@@ -155,6 +168,10 @@ export class Client {
 					reply(await this.#pair(request.value.ticket, request.value.name));
 					socket.end();
 					return;
+				case "invite":
+					reply(await this.#invite(request.value.invite, request.value.name, request.value.rendezvous));
+					socket.end();
+					return;
 				case "status":
 					reply({ ok: true, path: await this.#path(request.value.host) });
 					socket.end();
@@ -220,6 +237,57 @@ export class Client {
 				};
 			}
 			return { ok: true, paired: { host: { id: hostId, addr: ticket.endpoint }, info: answer.info, words } };
+		} finally {
+			conn.close(0n, encoder.encode("paired"));
+		}
+	}
+
+	/**
+	 * Pairs through an invite (shared/invite.ts): dials the endpoint the invite names, which the machine listens as
+	 * once its person ran the command, and keeps trying for a while, as the command may still be starting.
+	 */
+	async #invite(text: string, name: string, rendezvous?: string): Promise<LocalReply> {
+		const secret = parseInvite(text);
+		if (secret === undefined) return { ok: false, code: "invalid", message: "that is not an invite" };
+		const id = SecretKey.fromBytes(await inviteKey(secret))
+			.public()
+			.toString();
+		const addr =
+			rendezvous !== undefined
+				? EndpointTicket.fromString(rendezvous).endpointAddr()
+				: new EndpointAddr(EndpointId.fromString(id));
+		const until = Date.now() + INVITE_DIAL_MS;
+		let conn: Connection | undefined;
+		while (conn === undefined) {
+			try {
+				conn = await withTimeout(this.#endpoint.connect(addr, encoder.encode(ALPN_INVITE)), 10_000);
+			} catch (error) {
+				this.#options.log?.(`invite ${text.slice(0, 8)}… to ${id.slice(0, 10)}: ${(error as Error).message}`);
+				if (Date.now() > until) {
+					return {
+						ok: false,
+						code: "unavailable",
+						message:
+							"the machine isn't waiting for this Screen yet: run the command on it, wait until it says it's waiting, then try again",
+					};
+				}
+				await new Promise((resolve) => setTimeout(resolve, 1500));
+			}
+		}
+		try {
+			const bi = await conn.openBi();
+			const writer = new FrameWriter(bi.send);
+			await writer.json({ t: "invite", proof: await inviteProof(secret, this.id, id), name });
+			const answer = await readFirstJson<
+				| { t: "paired"; host: { id: string; addr: string }; info: HostInfo; words: readonly string[] }
+				| { t: "error"; code: string; message: string }
+			>(framesOf(bi.recv));
+			if (answer.t === "error") return { ok: false, code: answer.code, message: answer.message };
+			const words = await pairingWords(secret, this.id, answer.host.id);
+			if (words.join(" ") !== answer.words.join(" ")) {
+				return { ok: false, code: "forbidden", message: "the machine's words don't match this side's: refused" };
+			}
+			return { ok: true, paired: { host: answer.host, info: answer.info, words } };
 		} finally {
 			conn.close(0n, encoder.encode("paired"));
 		}

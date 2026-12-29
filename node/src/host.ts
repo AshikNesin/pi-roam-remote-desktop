@@ -6,6 +6,14 @@
 import { release } from "node:os";
 import { type Connection, Endpoint, EndpointTicket, type Incoming, type SecretKey } from "@number0/iroh";
 import { closeFrame, encodeFrame, FrameKind, readClose } from "../../shared/frames.ts";
+import {
+	ALPN_INVITE,
+	INVITE_TTL_MS,
+	type InviteRequest,
+	inviteKey,
+	inviteProof,
+	parseInvite,
+} from "../../shared/invite.ts";
 import { formatTicket, pairingProof, pairingWords, sameHex } from "../../shared/pairing.ts";
 import {
 	ALPN_PAIR,
@@ -465,10 +473,96 @@ export class Host {
 			await answer({ t: "error", code: "declined", message: "the person at the host declined the pairing" });
 			return;
 		}
-		const entry: AllowEntry = { id: peer, label, words, pairedAt: new Date().toISOString(), control: true };
+		await this.#admit(peer, label, words);
+		await answer({ t: "paired", info: await this.info(), words });
+	}
+
+	/** Adds a Roam to the allowlist (replacing its earlier entry), and saves. */
+	async #admit(peer: string, label: string, words: readonly string[]): Promise<void> {
+		const entry: AllowEntry = {
+			id: peer,
+			label,
+			words: [...words],
+			pairedAt: new Date().toISOString(),
+			control: true,
+		};
 		this.#config = { ...this.#config, allow: [...this.#config.allow.filter((e) => e.id !== peer), entry] };
 		await this.#options.saveConfig?.(this.#config);
-		this.#emit({ type: "paired", peer, label, words });
-		await answer({ t: "paired", info: await this.info(), words });
+		this.#emit({ type: "paired", peer, label, words: [...words] });
+	}
+
+	/**
+	 * Accepts an invite a Roam's page made (shared/invite.ts): listens as the invite's own endpoint until the Roam
+	 * that holds it dials, checks its proof, and pairs with it. Whoever ran the command with the invite on this
+	 * machine accepted it: nothing is asked. `rendezvous` is where to dial without discovery (tests).
+	 */
+	async acceptInvite(
+		invite: string,
+		options: { ttlMs?: number; onListening?: (rendezvous: string) => void } = {},
+	): Promise<{ peer: string; label: string; words: string[] }> {
+		const secret = parseInvite(invite);
+		if (secret === undefined) throw new Error("that isn't an invite from Pi Roam (it starts with rd1-)");
+		const builder = Endpoint.builder();
+		if (this.#options.relay === "disabled") builder.applyN0DisableRelay();
+		else builder.applyN0();
+		builder.secretKey(await inviteKey(secret));
+		builder.alpns([encoder.encode(ALPN_INVITE)]);
+		if (this.#options.bindAddr !== undefined) builder.bindAddr(this.#options.bindAddr);
+		const rendezvous = await builder.bind();
+		const expired = new Promise<never>((_, reject) =>
+			setTimeout(
+				() => reject(new Error("Pi Roam didn't come: make a new Screen there and run its command again")),
+				options.ttlMs ?? INVITE_TTL_MS,
+			).unref(),
+		);
+		try {
+			options.onListening?.(EndpointTicket.fromAddr(rendezvous.addr()).toString());
+			const id = rendezvous.id().toString();
+			const paired = (async () => {
+				// Until a Roam with the right proof comes: anything else that dials is turned away.
+				for (;;) {
+					const incoming = await rendezvous.acceptNext();
+					if (incoming === null) throw new Error("the invite's endpoint closed");
+					try {
+						const conn = await (await incoming.accept()).connect();
+						const peer = conn.remoteId().toString();
+						const { frames, writer } = requestStream(await conn.acceptBi());
+						const request = await readFirstJson<InviteRequest>(frames);
+						const expected = await inviteProof(secret, peer, id);
+						if (
+							request.t !== "invite" ||
+							typeof request.proof !== "string" ||
+							!sameHex(request.proof, expected)
+						) {
+							this.#emit({ type: "pairing-refused", peer, reason: "wrong proof" });
+							await writer.json({ t: "error", code: "forbidden", message: "the invite does not match" });
+							await writer.finish();
+							continue;
+						}
+						const label =
+							typeof request.name === "string" && request.name.trim() !== ""
+								? request.name.trim().slice(0, 80)
+								: "Pi";
+						const words = await pairingWords(secret, peer, this.id);
+						await this.#admit(peer, label, words);
+						const endpoint = EndpointTicket.fromAddr(this.#endpoint.addr()).toString();
+						await writer.json({
+							t: "paired",
+							host: { id: this.id, addr: endpoint },
+							info: await this.info(),
+							words,
+						});
+						await writer.finish();
+						await Promise.race([conn.closed(), new Promise((done) => setTimeout(done, 2000))]);
+						return { peer, label, words };
+					} catch (error) {
+						this.#emit({ type: "error", message: `invite: ${(error as Error).message}` });
+					}
+				}
+			})();
+			return await Promise.race([paired, expired]);
+		} finally {
+			await rendezvous.close().catch(() => {});
+		}
 	}
 }

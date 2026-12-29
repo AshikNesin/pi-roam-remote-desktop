@@ -14,6 +14,7 @@ import { execFile } from "node:child_process";
 import { watch } from "node:fs";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
+import { parseInvite } from "../../shared/invite.ts";
 import { backendsOf } from "./backends/rfb.ts";
 import { Client } from "./client.ts";
 import { clientSocketPath, configDir, ensureConfigDir, readHostConfig, writeHostConfig } from "./config.ts";
@@ -31,11 +32,13 @@ import { VERSION } from "./version.ts";
 const USAGE = `pi-roam-remote-desktop ${VERSION}: see and control your machines from Pi Roam, over iroh
 
 On the machine to show (the host):
-  pi-roam-remote-desktop setup                     everything in one go: checks Screen Sharing, runs the host
-        [--no-pair] [--fake-vnc] [--yes]           at login, and opens a pairing
+  pi-roam-remote-desktop setup [rd1-…]             everything in one go: checks Screen Sharing, runs the host
+        [--no-pair] [--fake-vnc] [--yes]           at login, and pairs (with the invite from Pi Roam's New
+                                                   Screen form, or by printing a code to paste there)
   pi-roam-remote-desktop host [--pair] [--yes]     run the host; --pair opens a pairing at start
         [--vnc-port 5900] [--fake-vnc] [--no-relay]
-  pi-roam-remote-desktop pair [--yes] [--ttl 5m]           open a pairing on the running host, confirm it here
+  pi-roam-remote-desktop pair [rd1-…]              pair the running host: with an invite from Pi Roam, or
+        [--yes] [--ttl 5m]                         by printing a code to paste there
   pi-roam-remote-desktop login [--forget] [--status]   save this Mac's login in its Keychain: the host signs in
                                                    itself, and Screens open without typing it
   pi-roam-remote-desktop list                      the Roams paired with this host
@@ -243,6 +246,8 @@ async function host(args: string[]): Promise<number> {
 	const control = await serveControl({
 		openPairing: (ttl) => h.openPairing(ttl),
 		screenshotProblem: () => h.screenshotProblem(),
+		acceptInvite: (invite, listening) => h.acceptInvite(invite, { onListening: listening }),
+		version: VERSION,
 		attachConfirm: (ask, done) => {
 			attached = { ask, done };
 			return () => {
@@ -294,25 +299,38 @@ async function printTicket(ticket: string, expiresAt: number): Promise<void> {
 }
 
 async function pairCommand(args: string[]): Promise<number> {
-	const { values } = parseArgs({
+	const { values, positionals } = parseArgs({
 		args,
 		options: { ttl: { type: "string", default: "5m" }, yes: { type: "boolean", default: false } },
+		allowPositionals: true,
 	});
+	const invite = positionals[0];
+	if (invite !== undefined && parseInvite(invite) === undefined) {
+		console.error(
+			"pair: that isn't an invite from Pi Roam (it starts with rd1-). Copy the command from the New Screen form again.",
+		);
+		return 2;
+	}
 	const socket = await connectControl();
 	if (socket === undefined) {
 		console.error("No host is running here. Set it up (it then runs at login):\n\n  pi-roam-remote-desktop setup\n");
 		return 1;
 	}
-	socket.write(`${JSON.stringify({ op: "pair", ttlMs: parseDuration(values.ttl) })}\n`);
+	socket.write(
+		`${JSON.stringify(invite !== undefined ? { op: "invite", invite } : { op: "pair", ttlMs: parseDuration(values.ttl) })}\n`,
+	);
 	const lines = createInterface({ input: socket });
 	return new Promise<number>((resolve) => {
 		let result = 1;
 		lines.on("line", (line) => {
 			const message = JSON.parse(line) as
+				| { t: "waiting" }
 				| { t: "ticket"; ticket: string; expiresAt: number }
 				| { t: "confirm"; label: string; peer: string; words: string[] }
 				| { t: "done"; ok: boolean; message: string };
-			if (message.t === "ticket") {
+			if (message.t === "waiting") {
+				console.log("Waiting for Pi Roam: press Make there now. (Ctrl+C to stop)");
+			} else if (message.t === "ticket") {
 				void printTicket(message.ticket, message.expiresAt).then(() => console.log("Waiting for Roam…"));
 			} else if (message.t === "confirm" && values.yes) {
 				console.log(`Pairing "${message.label}" without asking (--yes). Its words: ${message.words.join(" ")}`);

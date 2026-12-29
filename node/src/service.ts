@@ -1,7 +1,7 @@
 // `pi-roam-remote-desktop service install|uninstall host|client`: runs the host or the client at login, as a launchd
 // agent of the person signed in (macOS only).
 
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { configDir, ensureConfigDir } from "./config.ts";
@@ -52,6 +52,15 @@ async function removeOldLabel(role: ServiceRole): Promise<{ label: string; plist
 		await new Promise((done) => setTimeout(done, 250));
 	}
 	return { label, plist, uid };
+}
+
+/** Whether the role's launchd agent is there (it runs at login). */
+export async function serviceInstalled(role: ServiceRole): Promise<boolean> {
+	const plist = join(homedir(), "Library", "LaunchAgents", `io.nesin.pi-roam-remote-desktop.${role}.plist`);
+	return access(plist).then(
+		() => true,
+		() => false,
+	);
 }
 
 /** Writes the role's launchd agent and (re)starts it: it runs now and at every login. */

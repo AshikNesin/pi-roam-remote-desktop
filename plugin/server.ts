@@ -18,6 +18,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { clientSocketPath } from "../node/src/config.ts";
 import * as local from "../node/src/local.ts";
 import { closeFrame, encodeFrame, FrameKind, readClose } from "../shared/frames.ts";
+import { parseInvite } from "../shared/invite.ts";
 import { parseTicket } from "../shared/pairing.ts";
 import type { Channel, Grant, HostInfo } from "../shared/protocol.ts";
 import { PROTOCOL_VERSION } from "../shared/protocol.ts";
@@ -150,13 +151,24 @@ export default defineFacet((host) => {
 		},
 		/** Pairs before the commit that makes the screen: a screen exists only paired. */
 		making: async ({ thing, input }, ctx) => {
-			if (parseTicket(input.ticket) === undefined) {
+			const name = `Pi Roam on ${hostname()}`;
+			const { invite, ticket } = input;
+			if (ticket !== undefined && parseTicket(ticket) === undefined) {
 				throw invalid(
 					"args",
 					"pi-roam-remote-desktop: that isn't a Pi Roam Remote Desktop pairing code (remotedesktop1.…)",
 				);
 			}
-			const paired = await sidecar(() => local.pair(clientSocketPath(), input.ticket, `Pi Roam on ${hostname()}`));
+			if (ticket === undefined && (invite === undefined || parseInvite(invite) === undefined)) {
+				throw invalid("args", "pi-roam-remote-desktop: a Screen is made with an invite (rd1-…) or a pairing code");
+			}
+			// The pasted code first: a person who pasted one means it. Else the invite the form made, which the
+			// machine's command is waiting on (or is about to: the helper keeps trying for a while).
+			const paired = await sidecar(() =>
+				ticket !== undefined
+					? local.pair(clientSocketPath(), ticket, name)
+					: local.invite(clientSocketPath(), invite!, name),
+			);
 			await Paired.start(
 				thing,
 				{

@@ -102,6 +102,22 @@ export async function pair(
 	}
 }
 
+/** Pairs through an invite the page made (waits while the machine's command starts: up to a minute). */
+export async function invite(
+	path: string,
+	text: string,
+	name: string,
+	rendezvous?: string,
+): Promise<{ host: HostRef; info: HostInfo; words: readonly string[] }> {
+	const request = { op: "invite" as const, invite: text, name, ...(rendezvous !== undefined ? { rendezvous } : {}) };
+	const { socket, first } = dial(path, request, 75_000);
+	try {
+		return check<{ paired: { host: HostRef; info: HostInfo; words: readonly string[] } }>((await first).reply).paired;
+	} finally {
+		socket.destroy();
+	}
+}
+
 /** The path to a host the sidecar holds a connection to. */
 export async function status(path: string, host: HostRef): Promise<PathInfo> {
 	const { socket, first } = dial(path, { op: "status", host }, 5000);

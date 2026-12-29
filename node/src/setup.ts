@@ -3,12 +3,13 @@
 // it, runs the host at login, and opens a pairing.
 
 import { parseArgs } from "node:util";
+import { parseInvite } from "../../shared/invite.ts";
 import { backendsOf } from "./backends/rfb.ts";
 import { readHostConfig } from "./config.ts";
-import { connectControl } from "./control.ts";
+import { connectControl, hostVersion } from "./control.ts";
 import { run } from "./exec.ts";
 import { askAndSaveLogin, checkSavedLogin, LOGIN_NOTE } from "./login.ts";
-import { installService } from "./service.ts";
+import { installService, serviceInstalled } from "./service.ts";
 import { VERSION } from "./version.ts";
 
 const SHARING_SETTINGS = "x-apple.systempreferences:com.apple.Sharing-Settings.extension";
@@ -20,14 +21,23 @@ const HOST_WAIT_MS = 20_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function setup(args: string[], pair: (args: string[]) => Promise<number>): Promise<number> {
-	const { values } = parseArgs({
+	const { values, positionals } = parseArgs({
 		args,
 		options: {
 			"fake-vnc": { type: "boolean", default: false },
 			"no-pair": { type: "boolean", default: false },
 			yes: { type: "boolean", default: false },
 		},
+		allowPositionals: true,
 	});
+	// The invite Pi Roam's New Screen form put in the command: pairing then needs no code and no question.
+	const invite = positionals[0];
+	if (invite !== undefined && parseInvite(invite) === undefined) {
+		console.error(
+			"setup: that isn't an invite from Pi Roam (it starts with rd1-). Copy the command from the New Screen form again.",
+		);
+		return 2;
+	}
 	if (process.platform !== "darwin") {
 		console.error(
 			"setup: the host runs as a service on macOS only for now. Elsewhere, with a VNC server on 127.0.0.1:5900:\n\n" +
@@ -48,12 +58,12 @@ export async function setup(args: string[], pair: (args: string[]) => Promise<nu
 
 	console.log("3/4  Host service");
 	try {
-		const { label, logs } = await installService("host", values["fake-vnc"] ? ["--fake-vnc"] : []);
-		if (!(await hostAnswers())) {
-			console.error(`     ✗ ${label} was installed but didn't start. Its log: ${logs}`);
-			return 1;
+		// A host of this version that already runs is left alone: its open screens stay open.
+		if (!values["fake-vnc"] && (await hostVersion()) === VERSION && (await serviceInstalled("host"))) {
+			console.log("     ✓ already running, and starts at login");
+		} else {
+			await startService(values["fake-vnc"]);
 		}
-		console.log(`     ✓ running, and starts at login (${label})`);
 	} catch (error) {
 		console.error(`     ✗ ${(error as Error).message}`);
 		return 1;
@@ -64,6 +74,7 @@ export async function setup(args: string[], pair: (args: string[]) => Promise<nu
 		console.log("     skipped (--no-pair). When you're ready: pi-roam-remote-desktop pair");
 		return 0;
 	}
+	if (invite !== undefined) return pair([invite]);
 	console.log(
 		"     In Pi Roam, add the plugin once (Plugins → Add plugin → npm:pi-roam-remote-desktop),\n" +
 			"     then choose + → New thing… → Screen and paste this code:",
@@ -95,6 +106,13 @@ async function screenSharing(): Promise<boolean> {
 	}
 	console.log(`     ✓ on (${check.detail})`);
 	return true;
+}
+
+/** Installs the host's service and waits for it to answer. */
+async function startService(fakeVnc: boolean): Promise<void> {
+	const { label, logs } = await installService("host", fakeVnc ? ["--fake-vnc"] : []);
+	if (!(await hostAnswers())) throw new Error(`${label} was installed but didn't start. Its log: ${logs}`);
+	console.log(`     ✓ running, and starts at login (${label})`);
 }
 
 /** Keeps a saved login that works; otherwise asks for one, where there's a person to ask. */

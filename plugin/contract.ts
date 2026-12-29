@@ -68,8 +68,14 @@ export const ChannelUrl = obj({ url: str() });
 /** A screenshot, base64. */
 export const Capture = obj({ data: str(), mimeType: str(), width: opt(int()) });
 
-/** The make's input: the pairing code `pi-roam-remote-desktop pair` printed on the machine. */
-export const ScreenInput = obj({ ticket: str({ min: 20, max: 4000 }) });
+/**
+ * The make's input, one of: the invite the form made and put in the command for the machine (`setup rd1-…`), or the
+ * pairing code `pi-roam-remote-desktop pair` printed on the machine.
+ */
+export const ScreenInput = obj({
+	invite: opt(str({ min: 10, max: 64 })),
+	ticket: opt(str({ min: 20, max: 4000 })),
+});
 
 /** A screen. */
 export const ScreenKind = remoteDesktopPlugin.thing("screen", {

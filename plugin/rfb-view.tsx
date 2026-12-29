@@ -1,10 +1,12 @@
 // The VNC viewer: noVNC on the plugin's socket (the host's VNC server's bytes, end to end over iroh). Watching, noVNC
 // sends no input and the host drops any that comes anyway.
 
-import { Button, Input, Stack, Text } from "@earendil-works/elanor-react";
+import { Button, Field, InlineCode, Input, Stack, Text } from "@earendil-works/elanor-react";
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import RFBImport from "@novnc/novnc/lib/rfb.js";
 import { useEffect, useRef, useState } from "react";
 import { installArrowCursor } from "./arrow-cursor.ts";
+import { messages } from "./messages.ts";
 
 // noVNC 1.5 ships CommonJS (`exports.default = RFB`); depending on the bundler's interop the class arrives as the
 // default import or one `default` deeper. Take whichever is the constructor.
@@ -26,6 +28,7 @@ export function RfbView({
 	readonly control: boolean;
 	readonly onState: (state: ViewerState, detail?: string) => void;
 }) {
+	const { t } = useMessages(messages);
 	const target = useRef<HTMLDivElement>(null);
 	const client = useRef<RFB | undefined>(undefined);
 	const pointer = useRef<SVGSVGElement>(null);
@@ -81,10 +84,10 @@ export function RfbView({
 		rfb.addEventListener("disconnect", (event) => {
 			const clean = (event as CustomEvent<{ clean: boolean }>).detail?.clean;
 			setAsked(undefined);
-			onState("closed", clean ? "closed" : "the connection was lost");
+			onState("closed", clean ? "clean" : "lost");
 		});
 		rfb.addEventListener("securityfailure", (event) => {
-			onState("closed", (event as CustomEvent<{ reason?: string }>).detail?.reason ?? "the VNC server refused");
+			onState("closed", (event as CustomEvent<{ reason?: string }>).detail?.reason ?? "refused");
 		});
 		rfb.addEventListener("credentialsrequired", (event) => {
 			setAsked((event as CustomEvent<{ types: string[] }>).detail.types);
@@ -125,31 +128,44 @@ export function RfbView({
 					}}
 					style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}
 				>
-					<Stack gap="small">
-						<Text>
-							{asked.includes("username")
-								? "Log in with an account on the Mac (it stays on this page). To skip this from now on, run `pi-roam-remote-desktop login` on the Mac."
-								: "Screen Sharing's VNC password, from System Settings → Sharing → Screen Sharing (it stays on this page)."}
-						</Text>
+					<Stack align="stretch" gap="small" style={LOGIN}>
+						<Text>{asked.includes("username") ? t("loginAccount") : t("loginVnc")}</Text>
 						{asked.includes("username") && (
-							<Input
-								autoComplete="username"
-								onValueChange={setUsername}
-								placeholder="Account name"
-								value={username}
-							/>
+							<Field.Root>
+								<Field.Label>{t("loginUser")}</Field.Label>
+								<Input autoComplete="username" onValueChange={setUsername} value={username} />
+							</Field.Root>
 						)}
-						<Input
-							autoComplete="current-password"
-							onValueChange={setPassword}
-							placeholder="Password"
-							type="password"
-							value={password}
-						/>
-						<Button type="submit">Connect</Button>
+						<Field.Root>
+							<Field.Label>{t("loginPassword")}</Field.Label>
+							<Input
+								autoComplete="current-password"
+								onValueChange={setPassword}
+								type="password"
+								value={password}
+							/>
+						</Field.Root>
+						<Button type="submit">{t("loginSubmit")}</Button>
+						{asked.includes("username") && (
+							<Text style={SUPPORTING}>
+								{t("loginSkipBefore")}
+								<InlineCode>pi-roam-remote-desktop login</InlineCode>
+								{t("loginSkipAfter")}
+							</Text>
+						)}
 					</Stack>
 				</form>
 			)}
 		</div>
 	);
 }
+
+const SUPPORTING = { color: "var(--semantic-color-text-secondary)" } as const;
+/** The login over the screen's place: a surface of the theme, so it reads in both colour schemes. */
+const LOGIN = {
+	width: "min(22rem, 90%)",
+	padding: "var(--semantic-dimension-space-gap-large)",
+	background: "var(--semantic-color-background-canvas)",
+	border: "1px solid var(--semantic-color-border-secondary)",
+	borderRadius: "var(--semantic-dimension-radius-medium)",
+} as const;

@@ -14,35 +14,34 @@ See and control your Mac mini (or any machine) from [Pi Roam](https://pi.dev/roa
 
 ## Quick start
 
-Two steps: one command on the Mac you want to see, one plugin in Pi Roam.
+Add the plugin, then one command on the Mac.
 
-### 1. On the Mac you want to see
+### 1. Add the plugin to Pi Roam
 
-```sh
-npx pi-roam-remote-desktop setup
-```
-
-That one command:
-
-- checks Screen Sharing, and opens its settings and waits if it's off;
-- offers to save this Mac's login, so Screens open without typing it (press Enter to skip);
-- runs the host now and at every login;
-- prints a pairing code (and copies it), valid once, for 5 minutes.
-
-It needs [Node](https://nodejs.org) 26 (the current LTS): `brew install node` or `nvm install 26`.
-
-### 2. In Pi Roam
-
-1. Open **Plugins → Add plugin** and enter `npm:pi-roam-remote-desktop`. Or, in a terminal:
-   `pi-roam plugin install npm:pi-roam-remote-desktop`.
-2. Choose **More to make (+) → New thing… → Screen** and paste the code.
+Open **Plugins → Add plugin** and enter `npm:pi-roam-remote-desktop`. Or, in a terminal:
+`pi-roam plugin install npm:pi-roam-remote-desktop`.
 
 There's nothing else to install or start beside Pi Roam, on macOS or Linux: the plugin brings iroh with it.
 
-![Pasting the pairing code into a new Screen](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/pair.png)
+### 2. Make a Screen
 
-The terminal on the Mac asks you to confirm, and both sides show the same four words. Check that they match, and the screen opens
-live. The badge shows whether the path is **Direct** or **Relayed**, and its round-trip time. **Take control** to
+Choose **More to make (+) → New thing… → Screen**. The form shows one command, made for this Screen:
+
+![The New Screen form, with the command to run on the Mac](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/pair.png)
+
+Copy it, run it in Terminal on the Mac you want to see, and when it says it's waiting, press **Make**. The Screen
+opens live. There's no code to carry back and nothing to confirm: running the command on the Mac is the confirmation.
+
+The command needs [Node](https://nodejs.org) 26 (the current LTS) on the Mac: `brew install node` or `nvm install 26`.
+The first time, it also:
+
+- checks Screen Sharing, and opens its settings and waits if it's off;
+- offers to save this Mac's login, so Screens open without typing it (press Enter to skip);
+- runs the host now and at every login.
+
+On a Mac that's already set up it only pairs, and leaves open Screens alone.
+
+The badge shows whether the path is **Direct** or **Relayed**, and its round-trip time. **Take control** to
 drive it (this needs Editor access):
 
 ![Controlling the Mac from Pi Roam](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/live-controlling.png)
@@ -67,9 +66,9 @@ macOS Screen Sharing asks every viewer for a Mac account. Save that login once o
 
 | Command | What it does |
 | --- | --- |
-| `setup [--no-pair] [--fake-vnc]` | Set up the host in one go: Screen Sharing, the service, a pairing |
+| `setup [rd1-…] [--no-pair] [--fake-vnc]` | Set up the host in one go: Screen Sharing, the login, the service, and pairing (with the invite from the New Screen form, or a code to paste there) |
 | `host [--pair] [--fake-vnc] [--no-relay]` | Run the host in a terminal |
-| `pair [--ttl 5m]` | Open a pairing on the running host |
+| `pair [rd1-…] [--ttl 5m]` | Pair the running host: with an invite from the New Screen form, or by printing a code to paste there |
 | `login [--forget] [--status]` | Save (or forget) this Mac's login, so Screens open without typing it |
 | `list` / `revoke <id>` | List the paired Roams, or cut one off immediately |
 | `client [--no-relay]` | Run the iroh helper on its own (not needed: the plugin starts one inside Pi Roam) |
@@ -81,7 +80,11 @@ macOS Screen Sharing asks every viewer for a Mac account. Save that login once o
 - **Each side's key** lives in the macOS Keychain (or a 0600 file with `PI_ROAM_REMOTE_DESKTOP_KEYSTORE=file`). The
   host refuses any endpoint that isn't in its allowlist (`~/.config/pi-roam-remote-desktop/host.json`) before it opens
   a single stream.
-- **Pairing codes** work once and expire after 5 minutes. The Roam proves it has the code's secret, the host's person
+- **Invites** (the `rd1-…` in the New Screen form's command) work once, for 10 minutes after the command is run.
+  Pi Roam's page makes one; both sides derive the same temporary iroh endpoint from it and meet there; the Roam
+  proves it holds the invite, bound to its own key. Whoever runs the command on the Mac accepted the pairing, so treat
+  the command like a key until you've used it.
+- **Pairing codes** (`pair` with no invite) work once and expire after 5 minutes. The Roam proves it has the code's secret, the host's person
   confirms, and the four words let both sides check that nobody was in the middle.
 - **Watch means watch.** The host reads a viewer's VNC stream and drops every input message. It refuses viewers whose
   login it can't follow, rather than let their input through.
