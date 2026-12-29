@@ -436,9 +436,22 @@ async function service(args: string[]): Promise<number> {
 		console.error("service: launchd is macOS only; on Linux run it under systemd --user (see README)");
 		return 1;
 	}
-	const label = `dev.pi-roam-remote-desktop.${role}`;
-	const plist = join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
+	const label = `io.nesin.pi-roam-remote-desktop.${role}`;
+	const agents = join(homedir(), "Library", "LaunchAgents");
+	const plist = join(agents, `${label}.plist`);
 	const uid = String(process.getuid?.() ?? 501);
+	// Up to 0.2.0 the label was dev.pi-roam-remote-desktop.<role>: that service is removed, so two never run at once.
+	const before = `dev.pi-roam-remote-desktop.${role}`;
+	await run("launchctl", ["bootout", `gui/${uid}/${before}`]).catch(() => {});
+	await rm(join(agents, `${before}.plist`), { force: true });
+	for (let i = 0; i < 20; i++) {
+		const gone = await run("launchctl", ["print", `gui/${uid}/${before}`]).then(
+			() => false,
+			() => true,
+		);
+		if (gone) break;
+		await new Promise((done) => setTimeout(done, 250));
+	}
 	if (action === "uninstall") {
 		await run("launchctl", ["bootout", `gui/${uid}/${label}`]).catch(() => {});
 		await rm(plist, { force: true });

@@ -1,3 +1,10 @@
+## [0.2.1] - 2026-12-29
+
+### Changed
+
+- The launchd services are named `io.nesin.pi-roam-remote-desktop.host` and `.client` (were
+  `dev.pi-roam-remote-desktop.*`). `service install` and `service uninstall` remove the old one.
+
 ## [0.2.0] - 2026-12-29
 
 ### Fixed
