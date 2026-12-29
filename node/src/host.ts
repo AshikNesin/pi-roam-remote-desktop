@@ -3,12 +3,9 @@
 // - `pi-roam-remote-desktop/1` only from paired endpoint ids: anything else is closed before an application byte is read.
 // It captures and encodes nothing itself: each channel is bridged to a backend on this machine's loopback.
 
-import { execFile } from "node:child_process";
-import { readFile, rm } from "node:fs/promises";
-import { release, tmpdir } from "node:os";
-import { join } from "node:path";
+import { release } from "node:os";
 import { type Connection, Endpoint, EndpointTicket, type Incoming, type SecretKey } from "@number0/iroh";
-import { closeFrame, FrameKind, readClose } from "../../shared/frames.ts";
+import { closeFrame, encodeFrame, FrameKind, readClose } from "../../shared/frames.ts";
 import { formatTicket, pairingProof, pairingWords, sameHex } from "../../shared/pairing.ts";
 import {
 	ALPN_PAIR,
@@ -30,6 +27,7 @@ import {
 import { type Backend, BackendError } from "./backends/types.ts";
 import type { AllowEntry, HostConfig } from "./config.ts";
 import { readFirstJson, requestStream } from "./quic.ts";
+import { type Screenshooter, type Shot, type ShotFormat, shotWidth, systemScreenshot } from "./screenshot.ts";
 import { VERSION } from "./version.ts";
 
 const encoder = new TextEncoder();
@@ -74,7 +72,7 @@ export type HostOptions = {
 	/** Asks the person at this machine before a Roam takes control (when `askBeforeControl`); default: allow. */
 	readonly confirmControl?: (request: { label: string; viewer: string }) => Promise<boolean>;
 	/** Takes a screenshot (tests pass their own); default: `screencapture` on macOS. */
-	readonly screenshot?: (format: "png" | "jpeg", width: number) => Promise<{ bytes: Uint8Array; mime: string }>;
+	readonly screenshot?: Screenshooter;
 	/** Stores the config after a pairing or a revoke. */
 	readonly saveConfig?: (config: HostConfig) => Promise<void>;
 };
@@ -300,7 +298,7 @@ export class Host {
 				case "screenshot": {
 					const shot = await this.#screenshot(request.width, request.format);
 					await writer.json({ t: "ok", mime: shot.mime } satisfies Reply);
-					await writer.write(binaryFrame(shot.bytes));
+					await writer.write(encodeFrame(FrameKind.binary, shot.bytes));
 					await writer.finish();
 					return;
 				}
@@ -323,11 +321,8 @@ export class Host {
 		}
 	}
 
-	async #screenshot(width?: number, format?: "png" | "jpeg"): Promise<{ bytes: Uint8Array; mime: string }> {
-		const max = Math.max(64, Math.min(4096, Math.trunc(width ?? DEFAULT_SHOT_WIDTH)));
-		if (this.#options.screenshot !== undefined) return this.#options.screenshot(format ?? "png", max);
-		if (process.platform === "darwin") return macScreenshot(format ?? "png", max);
-		throw new BackendError("unsupported", "screenshots work on macOS hosts only for now");
+	#screenshot(width?: number, format?: ShotFormat): Promise<Shot> {
+		return (this.#options.screenshot ?? systemScreenshot)(format ?? "png", shotWidth(width));
 	}
 
 	async #mayControl(entry: AllowEntry, viewer: string): Promise<boolean> {
@@ -385,7 +380,7 @@ export class Host {
 			channel = await backend.open(
 				{ channel: request.channel, grant, take: request.take === true, viewer: request.viewer },
 				{
-					message: (kind, payload) => out(kind === FrameKind.text ? textFrame(payload) : binaryFrame(payload)),
+					message: (kind, payload) => out(encodeFrame(kind, payload)),
 					close: (code, reason) => {
 						out(closeFrame(code, reason));
 						void writer.finish();
@@ -476,47 +471,4 @@ export class Host {
 		this.#emit({ type: "paired", peer, label, words });
 		await answer({ t: "paired", info: await this.info(), words });
 	}
-}
-
-function binaryFrame(payload: Uint8Array): Uint8Array {
-	const out = new Uint8Array(5 + payload.byteLength);
-	new DataView(out.buffer).setUint32(0, payload.byteLength + 1);
-	out[4] = FrameKind.binary;
-	out.set(payload, 5);
-	return out;
-}
-
-function textFrame(payload: Uint8Array): Uint8Array {
-	const out = binaryFrame(payload);
-	out[4] = FrameKind.text;
-	return out;
-}
-
-/** A screenshot's width when the caller names none: enough to read, small enough for an agent. */
-const DEFAULT_SHOT_WIDTH = 1280;
-
-/** A screenshot with macOS's `screencapture` (needs Screen Recording for the host's process), scaled down with `sips`
- * to at most `width` pixels wide. */
-async function macScreenshot(format: "png" | "jpeg", width: number): Promise<{ bytes: Uint8Array; mime: string }> {
-	const file = join(
-		tmpdir(),
-		`pi-roam-remote-desktop-${process.pid}-${Date.now()}.${format === "jpeg" ? "jpg" : "png"}`,
-	);
-	await run("screencapture", ["-x", "-t", format === "jpeg" ? "jpg" : "png", file]);
-	try {
-		const shown = await run("sips", ["-g", "pixelWidth", file]);
-		const now = Number(/pixelWidth:\s*(\d+)/.exec(shown)?.[1]);
-		if (Number.isFinite(now) && now > width) await run("sips", ["--resampleWidth", String(width), file]);
-		return { bytes: new Uint8Array(await readFile(file)), mime: format === "jpeg" ? "image/jpeg" : "image/png" };
-	} finally {
-		await rm(file, { force: true });
-	}
-}
-
-function run(command: string, args: readonly string[]): Promise<string> {
-	return new Promise((resolve, reject) =>
-		execFile(command, args, { timeout: 10_000 }, (error, stdout) =>
-			error === null ? resolve(stdout) : reject(new BackendError("unavailable", `${command}: ${error.message}`)),
-		),
-	);
 }

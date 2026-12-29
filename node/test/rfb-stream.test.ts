@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { clientSide, RfbSession, RfbStream, serverSide, UpdatePacer } from "../src/backends/rfb-stream.ts";
+import { clientSide, RfbSession, RfbStream, serverSide } from "../src/backends/rfb-stream.ts";
+import { UpdatePacer } from "../src/backends/update-pacer.ts";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const bytes = (...parts: (Uint8Array | number[])[]) => new Uint8Array(parts.flatMap((p) => [...p]));
@@ -154,5 +155,53 @@ describe("UpdatePacer", () => {
 		const pacer = new UpdatePacer(() => false);
 		pacer.update();
 		assert.equal(pacer.inFlight, 1);
+	});
+});
+
+/** A watcher's side of a connection to an RFB 3.8 server, on its own. */
+function watcher(): RfbStream {
+	const session = new RfbSession(true);
+	session.serverMinor = 8;
+	return new RfbStream(clientSide(session));
+}
+
+const handshake = bytes(enc("RFB 003.008\n"), [1], [1]);
+const setEncodings = [2, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1];
+const pointerEvent = [5, 1, 0, 10, 0, 10];
+const cutText = [6, 0, 0, 0, 0, 0, 0, 3, 0x61, 0x62, 0x63];
+
+describe("RFB stream: a watcher's side alone", () => {
+	it("passes the handshake and view messages, drops input", () => {
+		const filter = watcher();
+		const input = bytes(handshake, setEncodings, keyEvent, pointerEvent, updateRequest, cutText);
+		const result = filter.push(input);
+		assert.equal(result.kind, "ok");
+		assert.deepEqual([...result.pass], [...bytes(handshake, setEncodings, updateRequest)]);
+	});
+
+	it("works one byte at a time", () => {
+		const filter = watcher();
+		const input = bytes(handshake, keyEvent, updateRequest, pointerEvent, setEncodings);
+		const out: number[] = [];
+		for (const byte of input) {
+			const result = filter.push(new Uint8Array([byte]));
+			assert.equal(result.kind, "ok");
+			out.push(...result.pass);
+		}
+		assert.deepEqual(out, [...bytes(handshake, updateRequest, setEncodings)]);
+	});
+
+	it("follows a VNC password response", () => {
+		const filter = watcher();
+		const input = bytes(enc("RFB 003.008\n"), [2], new Array(16).fill(9), [1], keyEvent, updateRequest);
+		const result = filter.push(input);
+		assert.equal(result.kind, "ok");
+		assert.equal(result.pass.byteLength, 12 + 1 + 16 + 1 + updateRequest.length);
+	});
+
+	it("refuses what it can't follow", () => {
+		assert.equal(watcher().push(enc("RFB 003.003\n")).kind, "refuse");
+		assert.equal(watcher().push(bytes(enc("RFB 003.008\n"), [35])).kind, "refuse");
+		assert.equal(watcher().push(bytes(handshake, [99])).kind, "refuse");
 	});
 });

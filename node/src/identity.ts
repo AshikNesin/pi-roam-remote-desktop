@@ -2,12 +2,12 @@
 // "client"), else a 0600 file in the config directory. The key never goes on a command line: the Keychain is written
 // through `security -i`, which reads its commands from stdin, so `ps` never shows the secret.
 
-import { spawn } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { SecretKey } from "@number0/iroh";
 import { hex } from "../../shared/pairing.ts";
 import { configDir, ensureConfigDir } from "./config.ts";
+import { run } from "./exec.ts";
 
 export type Role = "host" | "client";
 const SERVICE = "pi-roam-remote-desktop";
@@ -58,27 +58,11 @@ async function keychainRead(role: Role): Promise<Uint8Array | undefined> {
 
 async function keychainWrite(role: Role, bytes: Uint8Array): Promise<void> {
 	const label = `Pi Roam Remote Desktop ${role} key`;
-	await run("security", ["-i"], `add-generic-password -U -s ${SERVICE} -a ${role} -l "${label}" -w ${hex(bytes)}\n`);
+	await run("security", ["-i"], {
+		stdin: `add-generic-password -U -s ${SERVICE} -a ${role} -l "${label}" -w ${hex(bytes)}\n`,
+	});
 }
 
 function fromHex(text: string): Uint8Array {
 	return Uint8Array.from(text.match(/../g)!, (h) => Number.parseInt(h, 16));
-}
-
-/** Runs a command, feeding `stdin`; answers stdout, rejects on a non-zero exit. */
-function run(command: string, args: string[], stdin?: string): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
-		let out = "";
-		let err = "";
-		child.stdout.on("data", (d) => {
-			out += d;
-		});
-		child.stderr.on("data", (d) => {
-			err += d;
-		});
-		child.on("error", reject);
-		child.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(`${command} exited ${code}: ${err}`))));
-		child.stdin.end(stdin ?? "");
-	});
 }

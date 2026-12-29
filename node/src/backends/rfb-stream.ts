@@ -4,7 +4,7 @@
 //   password, Apple's account login; macOS also offers newer Apple logins this doesn't know), and every input message
 //   is dropped;
 // - the host learns where each framebuffer update from the server ends and where each request from the viewer is, so
-//   it can keep a request waiting at the server (see `UpdatePacer`): updates then stream as the screen changes instead
+//   it can keep a request waiting at the server (see update-pacer.ts): updates then stream as the screen changes instead
 //   of one per round trip to the page.
 //
 // Each direction is a generator that asks the driver for bytes (`read`, `peek`, `skip`). Whatever it can't follow
@@ -463,57 +463,6 @@ function messageSize(b: Uint8Array): number | undefined {
 			return b[1] === 0 ? 12 : undefined;
 		default:
 			return undefined;
-	}
-}
-
-/** An incremental FramebufferUpdateRequest for the whole screen. */
-export function updateRequest(width: number, height: number): Uint8Array {
-	const b = new Uint8Array(10);
-	b[0] = 3;
-	b[1] = 1;
-	new DataView(b.buffer).setUint16(6, width);
-	new DataView(b.buffer).setUint16(8, height);
-	return b;
-}
-
-/**
- * Keeps a request waiting at the server, so a change is sent the moment it happens instead of when the page's next
- * request arrives (a round trip to the page later). The page still paces it: it sends one request per update it has
- * drawn, and at most `ahead` updates may be on their way to it, so a slow path fills no queue.
- */
-export class UpdatePacer {
-	readonly #ahead: number;
-	readonly #ask: () => boolean;
-	#inFlight = 0;
-	#waiting = false;
-
-	/** `ask` sends a request to the server if it may now (answers whether it did). */
-	constructor(ask: () => boolean, ahead = 2) {
-		this.#ask = ask;
-		this.#ahead = ahead;
-	}
-
-	/** The server finished an update. */
-	update(): void {
-		this.#waiting = false;
-		this.#inFlight++;
-		this.poke();
-	}
-
-	/** The page asked for an update (it drew the last one). */
-	request(): void {
-		this.#inFlight = Math.max(0, this.#inFlight - 1);
-		this.#waiting = true;
-	}
-
-	/** Asks the server if nothing is waiting there and the page can take more. */
-	poke(): void {
-		if (this.#waiting || this.#inFlight === 0 || this.#inFlight >= this.#ahead) return;
-		if (this.#ask()) this.#waiting = true;
-	}
-
-	get inFlight(): number {
-		return this.#inFlight;
 	}
 }
 

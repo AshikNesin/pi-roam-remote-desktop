@@ -4,6 +4,7 @@
 import { Button, Input, Stack, Text } from "@earendil-works/elanor-react";
 import RFBImport from "@novnc/novnc/lib/rfb.js";
 import { useEffect, useRef, useState } from "react";
+import { installArrowCursor } from "./arrow-cursor.ts";
 
 // noVNC 1.5 ships CommonJS (`exports.default = RFB`); depending on the bundler's interop the class arrives as the
 // default import or one `default` deeper. Take whichever is the constructor.
@@ -11,42 +12,7 @@ const RFB: typeof RFBImport =
 	typeof RFBImport === "function" ? RFBImport : (RFBImport as unknown as { default: typeof RFBImport }).default;
 type RFB = RFBImport;
 
-// macOS Screen Sharing never sends the pointer's shape (noVNC asks; the Mac doesn't answer) and leaves it out of the
-// picture, so noVNC would show no pointer at all. noVNC draws its "dot" cursor when the server's is empty: make that
-// an arrow. A server that does send a cursor still has its own shown.
-const ARROW = [
-	"X...........",
-	"XX..........",
-	"XOX.........",
-	"XOOX........",
-	"XOOOX.......",
-	"XOOOOX......",
-	"XOOOOOX.....",
-	"XOOOOOOX....",
-	"XOOOOOOOX...",
-	"XOOOOOOOOX..",
-	"XOOOOOOOOOX.",
-	"XOOOOOOXXXXX",
-	"XOOOXOOX....",
-	"XOOXXOOX....",
-	"XOX..XOOX...",
-	"XX...XOOX...",
-	"X.....XOOX..",
-	"......XOOX..",
-	".......XX...",
-];
-const arrowPixels = new Uint8Array(
-	ARROW.flatMap((row) =>
-		[...row].flatMap((c) => (c === "X" ? [0, 0, 0, 255] : c === "O" ? [255, 255, 255, 255] : [0, 0, 0, 0])),
-	),
-);
-RFB.cursors.dot = {
-	rgbaPixels: arrowPixels,
-	w: ARROW[0]!.length,
-	h: ARROW.length,
-	hotx: 0,
-	hoty: 0,
-};
+installArrowCursor(RFB);
 
 /** Where a live view is: connecting, showing the screen, or closed. */
 export type ViewerState = "connecting" | "live" | "closed";

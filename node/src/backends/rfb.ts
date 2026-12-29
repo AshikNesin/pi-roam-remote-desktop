@@ -10,9 +10,11 @@
 import { connect, type Socket } from "node:net";
 import { FrameKind } from "../../../shared/frames.ts";
 import { CHANNEL_CLOSE } from "../../../shared/protocol.ts";
+import type { HostConfig } from "../config.ts";
 import { macPointer, type PointerSource } from "../pointer.ts";
-import { clientSide, RfbSession, RfbStream, serverSide, UpdatePacer, updateRequest } from "./rfb-stream.ts";
+import { clientSide, RfbSession, RfbStream, serverSide } from "./rfb-stream.ts";
 import { type Backend, BackendError, type ChannelSink, type OpenChannel, type OpenOptions } from "./types.ts";
+import { UpdatePacer, updateRequest } from "./update-pacer.ts";
 
 export type RfbOptions = {
 	readonly host: string;
@@ -22,6 +24,11 @@ export type RfbOptions = {
 };
 
 const encoder = new TextEncoder();
+
+/** The backends a host with this config serves its screen with. */
+export function backendsOf(config: HostConfig): Backend[] {
+	return [new RfbBackend(config.backend.rfb)];
+}
 
 export class RfbBackend implements Backend {
 	readonly mode = "rfb" as const;
@@ -48,10 +55,6 @@ export class RfbBackend implements Backend {
 			});
 			socket.once("error", (error) => done(false, `${this.#where()}: ${error.message}`));
 		});
-	}
-
-	async watchEnforced(): Promise<boolean> {
-		return true; // per connection: refused at the handshake when its security type can't be followed
 	}
 
 	async open(options: OpenOptions, sink: ChannelSink): Promise<OpenChannel> {
@@ -123,21 +126,5 @@ export class RfbBackend implements Backend {
 			socket.once("connect", () => resolve(socket));
 			socket.once("error", (error) => reject(new BackendError("unavailable", `vnc server: ${error.message}`)));
 		});
-	}
-}
-
-/** Follows a viewer's stream as a watcher's: input messages dropped (kept for its tests; the backend uses the stream). */
-export class WatchFilter {
-	readonly #stream: RfbStream;
-
-	constructor() {
-		const session = new RfbSession(true);
-		session.serverMinor = 8;
-		this.#stream = new RfbStream(clientSide(session));
-	}
-
-	push(chunk: Uint8Array): { kind: "ok"; pass: Uint8Array } | { kind: "refuse"; reason: string } {
-		const step = this.#stream.push(chunk);
-		return step.kind === "ok" ? step : { kind: "refuse", reason: step.reason };
 	}
 }

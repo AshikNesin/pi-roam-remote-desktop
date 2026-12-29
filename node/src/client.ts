@@ -18,7 +18,7 @@ import {
 	RelayMode,
 	type SecretKey,
 } from "@number0/iroh";
-import { FrameKind, FrameReader, jsonFrame, readJson } from "../../shared/frames.ts";
+import { encodeFrame, FrameKind, FrameReader, jsonFrame, readJson } from "../../shared/frames.ts";
 import { pairingProof, pairingWords, parseTicket } from "../../shared/pairing.ts";
 import {
 	ALPN_PAIR,
@@ -30,12 +30,10 @@ import {
 	type Reply,
 	type RpcRequest,
 } from "../../shared/protocol.ts";
+import type { HostRef, PathInfo } from "./local.ts";
 import { FrameWriter, framesOf, readFirstJson } from "./quic.ts";
 
 const encoder = new TextEncoder();
-
-/** A host as the plugin names it: its endpoint id, and the address it was last reached at (a hint). */
-export type HostRef = { readonly id: string; readonly addr?: string };
 
 export type LocalRequest =
 	| { readonly op: "whoami" }
@@ -43,9 +41,6 @@ export type LocalRequest =
 	| { readonly op: "rpc"; readonly host: HostRef; readonly request: RpcRequest }
 	| { readonly op: "open"; readonly host: HostRef; readonly request: OpenRequest }
 	| { readonly op: "status"; readonly host: HostRef };
-
-/** The path a connection uses now: straight over the internet or LAN, through a relay, or none. */
-export type PathInfo = { readonly kind: "direct" | "relay" | "none"; readonly rttMs: number | null };
 
 export type LocalReply =
 	| { readonly ok: true; readonly id?: string; readonly version?: string }
@@ -140,7 +135,7 @@ export class Client {
 					return;
 				}
 				// Bytes after the request (an eager viewer) are kept to forward as they came: whole frames, then a part.
-				const rest = [...more.map((f) => reencode(f.kind, f.payload)), reader.takeRest()].filter(
+				const rest = [...more.map((f) => encodeFrame(f.kind, f.payload)), reader.takeRest()].filter(
 					(b) => b.byteLength > 0,
 				);
 				resolve({ value: readJson<LocalRequest>(first!.payload), rest });
@@ -242,7 +237,7 @@ export class Client {
 		socket.write(jsonFrame({ ok: true, reply } satisfies LocalReply));
 		if (reply.t === "ok" && request.op === "screenshot") {
 			const next = await frames.next();
-			if (next.done !== true) socket.write(reencode(next.value.kind, next.value.payload));
+			if (next.done !== true) socket.write(encodeFrame(next.value.kind, next.value.payload));
 		}
 		socket.end();
 	}
@@ -263,7 +258,9 @@ export class Client {
 			if (frames.length === 0) continue;
 			const [first, ...more] = frames;
 			reply = readJson<Reply>(first!.payload);
-			after = [...more.map((f) => reencode(f.kind, f.payload)), reader.takeRest()].filter((b) => b.byteLength > 0);
+			after = [...more.map((f) => encodeFrame(f.kind, f.payload)), reader.takeRest()].filter(
+				(b) => b.byteLength > 0,
+			);
 		}
 		socket.write(jsonFrame({ ok: true, reply } satisfies LocalReply));
 		if (reply.t !== "ok") {
@@ -364,12 +361,4 @@ export class LocalFailure extends Error {
 		super(message);
 		this.code = code;
 	}
-}
-
-function reencode(kind: number, payload: Uint8Array): Uint8Array {
-	const out = new Uint8Array(5 + payload.byteLength);
-	new DataView(out.buffer).setUint32(0, payload.byteLength + 1);
-	out[4] = kind;
-	out.set(payload, 5);
-	return out;
 }

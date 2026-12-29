@@ -35,8 +35,6 @@ export interface Backend {
 	readonly mode: Mode;
 	/** Whether it can serve now, and why not. */
 	check(): Promise<{ readonly ok: boolean; readonly detail: string }>;
-	/** Whether a watch grant is enforced (input dropped) rather than refused. */
-	watchEnforced(): Promise<boolean>;
 	open(options: OpenOptions, sink: ChannelSink): Promise<OpenChannel>;
 	close(): Promise<void>;
 }

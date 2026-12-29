@@ -5,7 +5,9 @@ import { connect, type Socket } from "node:net";
 import { type Frame, FrameKind, FrameReader, jsonFrame, readJson } from "../../shared/frames.ts";
 import type { HostInfo, OpenRequest, Reply, RpcRequest } from "../../shared/protocol.ts";
 
+/** A host as the plugin names it: its endpoint id, and the address it was last reached at (a hint). */
 export type HostRef = { readonly id: string; readonly addr?: string };
+/** The path a connection uses now: straight over the internet or LAN, through a relay, or none. */
 export type PathInfo = { readonly kind: "direct" | "relay" | "none"; readonly rttMs: number | null };
 
 /** The sidecar refused, or isn't running: `code` says which. */
