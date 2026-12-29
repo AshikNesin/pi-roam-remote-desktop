@@ -104,7 +104,6 @@ before(async () => {
 	const config: HostConfig = {
 		...defaultHostConfig(),
 		name: "test-mac",
-		tailscale: { enabled: false, port: 0 },
 		backend: { modes: ["rfb"], rfb: { host: "127.0.0.1", port: vnc.port } },
 	};
 	saved = config;
@@ -218,8 +217,7 @@ describe("rpc", () => {
 
 	it("reports a direct path", async () => {
 		const path = await local.status(sock, hostRef);
-		// On a machine that's on a tailnet, iroh may pick its 100.x address even to itself.
-		assert.ok(path.kind === "direct" || path.kind === "tailscale", path.kind);
+		assert.equal(path.kind, "direct");
 	});
 });
 

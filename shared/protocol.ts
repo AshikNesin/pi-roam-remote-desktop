@@ -58,8 +58,6 @@ export type HostInfo = {
 	/** Whether watching alone is enforced in RFB mode (the VNC server's security type allows filtering input). */
 	readonly rfbWatch: boolean;
 	readonly version: string;
-	/** Where the host answers on its tailnet (`ip:port`), when Tailscale is up there: the helper dials these too. */
-	readonly tailnet?: readonly string[];
 };
 
 export type Reply =

@@ -1,3 +1,13 @@
+## [0.2.0] - 2026-12-29
+
+### Removed
+
+- The Tailscale transport: the host's fixed UDP port 47100 and tailnet addresses, `--no-tailscale`,
+  `--tailscale-port`, the helper's `--transport`, and the **Tailscale** badge. iroh finds the path itself (direct
+  where it can, its relay where it can't); two transports side by side were more confusing than useful. Old flags are
+  ignored with a note, an old `host.json`'s `tailscale` setting is dropped, and paired Screens keep working (their
+  stored value moves to version 4).
+
 ## [0.1.2] - 2026-12-29
 
 ### Added

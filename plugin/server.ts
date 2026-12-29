@@ -39,17 +39,17 @@ const UNPAIRED: PairedHost = {
 };
 
 /** The paired host, a value per screen. */
-/** Version 2: the host's info may carry its tailnet addresses. A version 1 value is a valid version 2 one as it is
- * (the field is optional): the next `refresh` fills it in. */
 const Paired = remoteDesktopPlugin.thingValue(ScreenKind, "paired", {
-	version: 3,
+	version: 4,
 	schema: PairedHost,
 	empty: UNPAIRED,
-	// v1 and v2 hosts may list screen-relay, which this version no longer shows: VNC is the one mode now.
+	// Older values may list screen-relay (VNC is the one mode now) and the host's tailnet addresses (iroh finds the
+	// path itself now): both are dropped.
 	migrate: (old) => {
-		const value = old as PairedHost & { info: { modes: readonly string[]; preferred: string } };
+		const value = old as PairedHost & { info: { modes: readonly string[]; preferred: string; tailnet?: unknown } };
 		const modes = value.info.modes.filter((m) => m === "rfb") as PairedHost["info"]["modes"];
-		return { ...value, info: { ...value.info, modes, preferred: "rfb" } } as PairedHost;
+		const { tailnet: _tailnet, ...info } = value.info;
+		return { ...value, info: { ...info, modes, preferred: "rfb" } } as PairedHost;
 	},
 });
 
@@ -79,7 +79,7 @@ export default defineFacet((host) => {
 			const hostRef = (): local.HostRef => {
 				const value = paired.value.value;
 				if (value.id === "") throw invalid("args", "pi-roam-remote-desktop: this screen isn't paired");
-				return { id: value.id, addr: value.addr, tailnet: value.info.tailnet ?? [] };
+				return { id: value.id, addr: value.addr };
 			};
 			const address = async (channel: Channel, grant: Grant, take: boolean, ctx: Ctx<PiRoamPrincipal>) => {
 				const principal = ctx.principal;
@@ -272,8 +272,5 @@ function toInfo(info: HostInfo) {
 		preferred: info.preferred,
 		rfbWatch: info.rfbWatch,
 		version: info.version.slice(0, 40),
-		...(info.tailnet !== undefined && info.tailnet.length > 0
-			? { tailnet: info.tailnet.slice(0, 8).map((a) => a.slice(0, 64)) }
-			: {}),
 	};
 }

@@ -1,8 +1,8 @@
 {
 	"name": "pi-roam-remote-desktop",
-	"version": "0.1.2",
+	"version": "0.2.0",
 	"type": "module",
-	"description": "See and control your Mac from Pi Roam, peer to peer over iroh (and Tailscale), using macOS Screen Sharing.",
+	"description": "See and control your Mac from Pi Roam, peer to peer over iroh, using macOS Screen Sharing.",
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
@@ -17,7 +17,6 @@
 		"vnc",
 		"novnc",
 		"iroh",
-		"tailscale",
 		"screen-sharing",
 		"macos"
 	],

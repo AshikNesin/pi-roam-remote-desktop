@@ -30,15 +30,12 @@ import {
 	type Reply,
 	type RpcRequest,
 } from "../../shared/protocol.ts";
-import { isTailnetAddr, type Transport } from "../../shared/tailnet.ts";
 import { FrameWriter, framesOf, readFirstJson } from "./quic.ts";
-import { tailnetIps } from "./tailscale.ts";
 
 const encoder = new TextEncoder();
 
-/** A host as the plugin names it: its endpoint id, the address it was last reached at (a hint), and where it said it
- * answers on its tailnet. */
-export type HostRef = { readonly id: string; readonly addr?: string; readonly tailnet?: readonly string[] };
+/** A host as the plugin names it: its endpoint id, and the address it was last reached at (a hint). */
+export type HostRef = { readonly id: string; readonly addr?: string };
 
 export type LocalRequest =
 	| { readonly op: "whoami" }
@@ -47,8 +44,8 @@ export type LocalRequest =
 	| { readonly op: "open"; readonly host: HostRef; readonly request: OpenRequest }
 	| { readonly op: "status"; readonly host: HostRef };
 
-/** The path a connection uses now: straight over the internet or LAN, over the tailnet, through a relay, or none. */
-export type PathInfo = { readonly kind: "direct" | "tailscale" | "relay" | "none"; readonly rttMs: number | null };
+/** The path a connection uses now: straight over the internet or LAN, through a relay, or none. */
+export type PathInfo = { readonly kind: "direct" | "relay" | "none"; readonly rttMs: number | null };
 
 export type LocalReply =
 	| { readonly ok: true; readonly id?: string; readonly version?: string }
@@ -65,12 +62,6 @@ export type ClientOptions = {
 	readonly socketPath: string;
 	readonly relay?: "default" | "disabled";
 	readonly bindAddr?: string;
-	/** Which paths to dial (see `Transport`); default `auto`. */
-	readonly transport?: Transport;
-	/** This machine's Tailscale addresses (tests pass their own); default: from its network interfaces. */
-	readonly tailnetIps?: () => readonly string[];
-	/** Whether an address is a tailnet one (tests pass their own); default: Tailscale's address ranges. */
-	readonly isTailnet?: (addr: string) => boolean;
 	readonly log?: (line: string) => void;
 };
 
@@ -87,35 +78,13 @@ export class Client {
 	}
 
 	static async start(options: ClientOptions): Promise<Client> {
-		let endpoint: Endpoint;
-		if (options.transport === "tailscale") {
-			// Tailnet only. Dialing only tailnet addresses isn't enough (iroh opens more paths once connected, to any
-			// address the host has), so both sockets bind to this machine's own Tailscale addresses (loopback for a
-			// family it has none of): no packet can leave except over the tailnet. No relays, no discovery either.
-			const ips = (options.tailnetIps ?? tailnetIps)();
-			if (ips.length === 0) {
-				throw new Error(
-					"transport tailscale: this machine isn't on a tailnet now (start Tailscale, or use --transport auto)",
-				);
-			}
-			const v4 = ips.find((ip) => !ip.includes(":"));
-			const v6 = ips.find((ip) => ip.includes(":"));
-			const builder = Endpoint.builder();
-			builder.applyMinimal();
-			builder.secretKey(options.secretKey.toBytes());
-			builder.relayMode(RelayMode.disabled());
-			builder.bindAddr(v4 !== undefined ? `${v4}:0` : "127.0.0.1:0");
-			builder.bindAddr(v6 !== undefined ? `[${v6}]:0` : "[::1]:0");
-			endpoint = await builder.bind();
-		} else {
-			endpoint = await Endpoint.bind(
-				{
-					secretKey: options.secretKey.toBytes(),
-					...(options.bindAddr !== undefined ? { bindAddr: options.bindAddr } : {}),
-				},
-				options.relay === "disabled" ? RelayMode.disabled() : RelayMode.defaultMode(),
-			);
-		}
+		const endpoint = await Endpoint.bind(
+			{
+				secretKey: options.secretKey.toBytes(),
+				...(options.bindAddr !== undefined ? { bindAddr: options.bindAddr } : {}),
+			},
+			options.relay === "disabled" ? RelayMode.disabled() : RelayMode.defaultMode(),
+		);
 		await rm(options.socketPath, { force: true });
 		const server = createServer();
 		const client = new Client(endpoint, server, options);
@@ -135,10 +104,6 @@ export class Client {
 
 	get id(): string {
 		return this.#endpoint.id().toString();
-	}
-
-	get transport(): Transport {
-		return this.#options.transport ?? "auto";
 	}
 
 	/** The local sockets the endpoint bound (`ip:port`). */
@@ -237,7 +202,7 @@ export class Client {
 		const ticket = parseTicket(text);
 		if (ticket === undefined)
 			return { ok: false, code: "invalid", message: "that is not a Pi Roam Remote Desktop pairing code" };
-		const addr = this.#dialable(EndpointTicket.fromString(ticket.endpoint).endpointAddr(), []);
+		const addr = EndpointTicket.fromString(ticket.endpoint).endpointAddr();
 		const hostId = addr.id().toString();
 		const conn = await this.#endpoint.connect(addr, encoder.encode(ALPN_PAIR));
 		try {
@@ -351,7 +316,7 @@ export class Client {
 			const conn = await pending;
 			const selected = conn.paths().find((p) => p.isSelected);
 			if (selected === undefined) return { kind: "none", rttMs: null };
-			const kind = selected.isRelay ? "relay" : this.#isTailnet(selected.remoteAddr) ? "tailscale" : "direct";
+			const kind = selected.isRelay ? "relay" : "direct";
 			return { kind, rttMs: selected.rttMs };
 		} catch {
 			return { kind: "none", rttMs: null };
@@ -388,38 +353,7 @@ export class Client {
 				// a stale or bad hint: dial by id
 			}
 		}
-		return this.#dialable(hint, host.tailnet ?? []);
-	}
-
-	/** The address to dial for this transport: `auto` adds the host's tailnet addresses when this machine is on a
-	 * tailnet, `iroh` drops them, `tailscale` keeps nothing else (and refuses when there are none). */
-	#dialable(hint: EndpointAddr, tailnet: readonly string[]): EndpointAddr {
-		const direct = hint.directAddresses();
-		const onTailnet = [...new Set([...tailnet, ...direct.filter((a) => this.#isTailnet(a))])];
-		switch (this.transport) {
-			case "iroh":
-				return new EndpointAddr(
-					hint.id(),
-					hint.relayUrl(),
-					direct.filter((a) => !this.#isTailnet(a)),
-				);
-			case "tailscale":
-				if (onTailnet.length === 0) {
-					throw new LocalFailure(
-						"unavailable",
-						"this host has no Tailscale address: is Tailscale running on it, with the host's tailscale setting on?",
-					);
-				}
-				return new EndpointAddr(hint.id(), null, onTailnet);
-			default: {
-				const usable = (this.#options.tailnetIps ?? tailnetIps)().length > 0 ? onTailnet : [];
-				return new EndpointAddr(hint.id(), hint.relayUrl(), [...new Set([...direct, ...usable])]);
-			}
-		}
-	}
-
-	#isTailnet(addr: string): boolean {
-		return (this.#options.isTailnet ?? isTailnetAddr)(addr);
+		return hint;
 	}
 }
 

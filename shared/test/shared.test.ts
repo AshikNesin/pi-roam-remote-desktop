@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { closeFrame, encodeFrame, FrameKind, FrameReader, jsonFrame, readClose, readJson } from "../frames.ts";
 import { formatTicket, fromBase64url, pairingProof, pairingWords, parseTicket, sameHex, WORDS } from "../pairing.ts";
-import { hostOf, isTailnetAddr, isTailnetIp, portOf, socketAddr } from "../tailnet.ts";
 
 describe("frames", () => {
 	it("reassembles frames split at any byte", () => {
@@ -53,40 +52,5 @@ describe("pairing", () => {
 		const words = await pairingWords(secret, "client", "host");
 		assert.equal(words.length, 4);
 		assert.notDeepEqual(words, await pairingWords(secret, "client", "other"));
-	});
-});
-
-describe("tailnet", () => {
-	it("knows Tailscale's address ranges", () => {
-		for (const ip of [
-			"100.64.0.1",
-			"100.100.100.100",
-			"100.127.255.254",
-			"fd7a:115c:a1e0::1",
-			"FD7A:115C:A1E0:AB12::9",
-		])
-			assert.ok(isTailnetIp(ip), ip);
-		for (const ip of [
-			"100.63.255.255",
-			"100.128.0.1",
-			"10.0.0.1",
-			"192.168.1.2",
-			"127.0.0.1",
-			"fd7a:115c:a1e1::1",
-			"::1",
-			"x",
-		])
-			assert.ok(!isTailnetIp(ip), ip);
-	});
-
-	it("reads socket addresses", () => {
-		assert.ok(isTailnetAddr("100.101.102.103:47100"));
-		assert.ok(isTailnetAddr("[fd7a:115c:a1e0::5]:47100"));
-		assert.ok(!isTailnetAddr("192.168.1.2:47100"));
-		assert.ok(!isTailnetAddr("100.101.102.103"));
-		assert.equal(hostOf("[fd7a:115c:a1e0::5]:1"), "fd7a:115c:a1e0::5");
-		assert.equal(portOf("[::]:47100"), 47100);
-		assert.equal(socketAddr("fd7a:115c:a1e0::5", 9), "[fd7a:115c:a1e0::5]:9");
-		assert.equal(socketAddr("100.64.0.1", 9), "100.64.0.1:9");
 	});
 });

@@ -1,10 +1,9 @@
 // pi-roam-remote-desktop: the command for both ends.
 //
 //   pi-roam-remote-desktop host [--pair] [--yes] [--fake-vnc] [--vnc-port N] [--no-relay]
-//                               [--no-tailscale] [--tailscale-port N]
 //   pi-roam-remote-desktop pair [--yes] [--ttl 5m]        open a pairing on the running host and confirm it here
 //   pi-roam-remote-desktop list | revoke <id>     the Roams paired with this host
-//   pi-roam-remote-desktop client [--transport auto|iroh|tailscale] [--no-relay]    the sidecar beside Pi Roam
+//   pi-roam-remote-desktop client [--no-relay]    the sidecar beside Pi Roam
 //   pi-roam-remote-desktop doctor                 what works, what doesn't, and the fix
 //   pi-roam-remote-desktop service install|uninstall host|client [flags]    run at login (launchd)
 //   pi-roam-remote-desktop fake-vnc [--port N]    a test-pattern VNC server on loopback
@@ -17,7 +16,6 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { Endpoint, RelayMode } from "@number0/iroh";
-import { TRANSPORTS, type Transport } from "../../shared/tailnet.ts";
 import { RfbBackend } from "./backends/rfb.ts";
 import type { Backend } from "./backends/types.ts";
 import { Client } from "./client.ts";
@@ -35,7 +33,6 @@ import { startFakeVnc } from "./fake-vnc.ts";
 import { Host, type HostEvent } from "./host.ts";
 import { loadOrCreateKey } from "./identity.ts";
 import { whoami } from "./local.ts";
-import { tailnetIps } from "./tailscale.ts";
 import { VERSION } from "./version.ts";
 
 const USAGE = `pi-roam-remote-desktop ${VERSION}: see and control your machines from Pi Roam, over iroh
@@ -43,15 +40,12 @@ const USAGE = `pi-roam-remote-desktop ${VERSION}: see and control your machines 
 On the machine to show (the host):
   pi-roam-remote-desktop host [--pair] [--yes]     run the host; --pair opens a pairing at start
         [--vnc-port 5900] [--fake-vnc] [--no-relay]
-        [--no-tailscale] [--tailscale-port 47100]      answer on this machine's Tailscale addresses (default on)
   pi-roam-remote-desktop pair [--yes] [--ttl 5m]           open a pairing on the running host, confirm it here
   pi-roam-remote-desktop list                      the Roams paired with this host
   pi-roam-remote-desktop revoke <id-prefix>        unpair one (its connections close at once)
 
 Beside Pi Roam (the client):
   pi-roam-remote-desktop client [--no-relay]       the sidecar the Roam plugin talks to
-        [--transport auto|iroh|tailscale]          auto (default): every path, the best wins;
-                                                   iroh: never the tailnet; tailscale: only the tailnet
 
 Both:
   pi-roam-remote-desktop doctor                    check keys, backends, permissions and the network
@@ -162,6 +156,9 @@ function logEvent(event: HostEvent): void {
 	}
 }
 
+/** Said when a flag of the Tailscale transport (removed in 0.2.0) is passed, so a service installed with one still starts. */
+const GONE = "note: the Tailscale flags are gone (iroh finds the path itself); ignoring them";
+
 async function host(args: string[]): Promise<number> {
 	const { values } = parseArgs({
 		args,
@@ -178,12 +175,7 @@ async function host(args: string[]): Promise<number> {
 	});
 	await ensureConfigDir();
 	let config = await readHostConfig();
-	if (values["no-tailscale"]) config = { ...config, tailscale: { ...config.tailscale, enabled: false } };
-	if (values["tailscale-port"] !== undefined) {
-		const port = Number(values["tailscale-port"]);
-		if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("--tailscale-port takes 1 to 65535");
-		config = { ...config, tailscale: { ...config.tailscale, port } };
-	}
+	if (values["no-tailscale"] || values["tailscale-port"] !== undefined) console.error(GONE);
 	let fake: Awaited<ReturnType<typeof startFakeVnc>> | undefined;
 	if (values["fake-vnc"]) {
 		fake = await startFakeVnc(0);
@@ -246,15 +238,6 @@ async function host(args: string[]): Promise<number> {
 	console.log(`  endpoint  ${h.id}`);
 	console.log(
 		`  modes     ${info.modes.length > 0 ? info.modes.join(", ") : "none ready (run: pi-roam-remote-desktop doctor)"}`,
-	);
-	console.log(
-		`  tailscale ${
-			!config.tailscale.enabled
-				? "off (--no-tailscale)"
-				: info.tailnet !== undefined
-					? `${info.tailnet.join(", ")} (Roams on your tailnet reach it here)`
-					: "not on a tailnet here (iroh paths only)"
-		}`,
 	);
 	console.log(`  paired    ${config.allow.length === 0 ? "nobody yet" : config.allow.map((e) => e.label).join(", ")}`);
 	if (values.pair) {
@@ -362,35 +345,21 @@ async function client(args: string[]): Promise<number> {
 		args,
 		options: {
 			"no-relay": { type: "boolean", default: false },
-			transport: { type: "string", default: process.env.PI_ROAM_REMOTE_DESKTOP_TRANSPORT ?? "auto" },
+			transport: { type: "string" }, // ignored: see GONE
 		},
 	});
-	const transport = values.transport as Transport;
-	if (!TRANSPORTS.includes(transport)) throw new Error(`--transport takes ${TRANSPORTS.join(", ")}`);
+	if (values.transport !== undefined) console.error(GONE);
 	await ensureConfigDir();
 	const key = await loadOrCreateKey("client");
 	const c = await Client.start({
 		secretKey: key,
 		socketPath: clientSocketPath(),
 		relay: values["no-relay"] ? "disabled" : "default",
-		transport,
 		log: (line) => console.log(`${new Date().toLocaleTimeString()}  ${line}`),
 	});
 	console.log(`Pi Roam Remote Desktop client ${VERSION}`);
 	console.log(`  endpoint  ${c.id}`);
 	console.log(`  socket    ${clientSocketPath()}`);
-	const ips = tailnetIps();
-	console.log(
-		`  transport ${transport}${
-			transport === "iroh"
-				? ""
-				: ips.length > 0
-					? ` (on a tailnet: ${ips[0]})`
-					: transport === "tailscale"
-						? " (but this machine isn't on a tailnet now: start Tailscale)"
-						: " (not on a tailnet: iroh paths only)"
-		}`,
-	);
 	await new Promise<void>((resolve) => {
 		process.once("SIGINT", resolve);
 		process.once("SIGTERM", resolve);
@@ -428,14 +397,6 @@ async function doctor(): Promise<number> {
 	} catch (error) {
 		line("warn", "client", `${(error as Error).message} (only needed beside Pi Roam)`);
 	}
-	const ips = tailnetIps();
-	line(
-		ips.length > 0 ? true : "warn",
-		"tailscale",
-		ips.length > 0
-			? `on a tailnet: ${ips.join(", ")}${config.tailscale.enabled ? `; the host answers on UDP ${config.tailscale.port}` : "; the host's tailscale setting is off"}`
-			: "not on a tailnet (optional: iroh works without it)",
-	);
 	const probe = await Endpoint.bind({}, RelayMode.defaultMode());
 	const online = await Promise.race([
 		probe.online().then(() => true),
@@ -443,11 +404,9 @@ async function doctor(): Promise<number> {
 	]);
 	const relay = probe.homeRelayStatus().find((s) => s.isConnected);
 	line(
-		online ? true : ips.length > 0 ? "warn" : false,
+		online,
 		"relay",
-		online
-			? `reached ${relay?.url ?? "a home relay"}`
-			: `no iroh relay reached in 8 s: check outbound HTTPS and UDP${ips.length > 0 ? " (the tailnet path still works)" : ""}`,
+		online ? `reached ${relay?.url ?? "a home relay"}` : `no iroh relay reached in 8 s: check outbound HTTPS and UDP`,
 	);
 	line(true, "addresses", probe.boundSockets().join(" ") || "none");
 	await probe.close();

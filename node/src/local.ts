@@ -5,8 +5,8 @@ import { connect, type Socket } from "node:net";
 import { type Frame, FrameKind, FrameReader, jsonFrame, readJson } from "../../shared/frames.ts";
 import type { HostInfo, OpenRequest, Reply, RpcRequest } from "../../shared/protocol.ts";
 
-export type HostRef = { readonly id: string; readonly addr?: string; readonly tailnet?: readonly string[] };
-export type PathInfo = { readonly kind: "direct" | "tailscale" | "relay" | "none"; readonly rttMs: number | null };
+export type HostRef = { readonly id: string; readonly addr?: string };
+export type PathInfo = { readonly kind: "direct" | "relay" | "none"; readonly rttMs: number | null };
 
 /** The sidecar refused, or isn't running: `code` says which. */
 export class LocalError extends Error {

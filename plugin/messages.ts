@@ -21,7 +21,6 @@ export const messages = remoteDesktopPlugin.messages({
 		watching: "Watching",
 		controlling: "Controlling",
 		direct: "Direct",
-		tailscale: "Tailscale",
 		relay: "Relayed",
 		noPath: "No path yet",
 		words: (words: string) => `Paired with the words ${words}`,

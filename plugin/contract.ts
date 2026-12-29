@@ -41,8 +41,6 @@ export const HostInfo = obj({
 	preferred: ScreenMode,
 	rfbWatch: bool(),
 	version: str({ max: 40 }),
-	/** Where the host answers on its tailnet (`ip:port`), when Tailscale is up there. */
-	tailnet: opt(arr(str({ max: 64 }), { max: 8 })),
 });
 
 /** The paired host: its iroh endpoint id, an address hint, the pairing's four words and when, what it told. */
@@ -57,10 +55,10 @@ export const PairedHost = obj({
 /** The paired host (see `PairedHost`). */
 export type PairedHost = Static<typeof PairedHost>;
 
-/** How the path to the host goes now: straight (hole-punched or on the LAN), over the tailnet, through a relay, or not
+/** How the path to the host goes now: straight (hole-punched or on the LAN), through a relay, or not
  * connected. */
 export const ScreenPath = obj({
-	kind: union([lit("direct"), lit("tailscale"), lit("relay"), lit("none")]),
+	kind: union([lit("direct"), lit("relay"), lit("none")]),
 	rttMs: union([num(), nul()]),
 });
 

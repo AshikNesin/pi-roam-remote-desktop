@@ -53,7 +53,7 @@ export function ScreenScreen({ held }: ThingViewProps<typeof ScreenKind, typeof 
 	useEffect(() => {
 		if (watch === undefined) return;
 		const poll = () => pathing.run(async (ctx) => setPath(await watch.path({}, ctx)));
-		// Once per opening, ask the host what it serves now: whether VNC is up, and its tailnet addresses, change.
+		// Once per opening, ask the host what it serves now: whether VNC is up may change.
 		pathing.run(async (ctx) => {
 			try {
 				await watch.refresh({}, ctx);
@@ -85,7 +85,7 @@ export function ScreenScreen({ held }: ThingViewProps<typeof ScreenKind, typeof 
 				<Badge data={{ "data-remote-desktop-path": path?.kind ?? "none" }}>
 					{path === undefined || path.kind === "none"
 						? t("noPath")
-						: `${path.kind === "direct" ? t("direct") : path.kind === "tailscale" ? t("tailscale") : t("relay")}${path.rttMs === null ? "" : ` · ${Math.round(path.rttMs)} ms`}`}
+						: `${path.kind === "direct" ? t("direct") : t("relay")}${path.rttMs === null ? "" : ` · ${Math.round(path.rttMs)} ms`}`}
 				</Badge>
 				<Badge>{driving ? t("controlling") : t("watching")}</Badge>
 				<span style={{ flex: 1 }} />

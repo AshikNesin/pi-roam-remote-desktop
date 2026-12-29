@@ -7,7 +7,6 @@ See and control your Mac mini (or any machine) from [Pi Roam](https://pi.dev/roa
 
 - **No port forwarding, VPN or account.** iroh connects the two machines directly where it can, and through a relay
   where it can't. The relay can't read anything: the connection is end-to-end encrypted either way.
-- **Uses Tailscale if you have it.** It's the same connection, keys and allowlist, sent over your tailnet.
 - **Keys instead of passwords.** Each side has its own key, and the host only lets in Roams it has paired with.
 - **Watch and control are separate permissions.** Viewers watch and Editors control. The host drops a viewer's
   keyboard and mouse input itself, so it's not just the page enforcing it.
@@ -62,7 +61,8 @@ In Pi Roam, choose **More to make (+) → New thing… → Screen** and paste th
 ![Pasting the pairing code into a new Screen](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/pair.png)
 
 The host asks you to confirm, and both sides show the same four words. Check that they match, and the screen opens
-live. **Take control** to drive it (this needs Editor access):
+live. The badge shows whether the path is **Direct** or **Relayed**, and its round-trip time. **Take control** to
+drive it (this needs Editor access):
 
 ![Controlling the Mac from Pi Roam](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/live-controlling.png)
 
@@ -73,26 +73,12 @@ live. **Take control** to drive it (this needs Editor access):
 
 | Command | What it does |
 | --- | --- |
-| `host [--pair] [--fake-vnc] [--no-relay] [--no-tailscale]` | Run the host in a terminal |
+| `host [--pair] [--fake-vnc] [--no-relay]` | Run the host in a terminal |
 | `pair [--ttl 5m]` | Open a pairing on the running host |
 | `list` / `revoke <id>` | List the paired Roams, or cut one off immediately |
-| `client [--transport auto\|iroh\|tailscale]` | Run the helper beside Pi Roam in a terminal |
+| `client [--no-relay]` | Run the helper beside Pi Roam in a terminal |
 | `service install\|uninstall host\|client` | Run the host or the client at login (launchd) |
 | `doctor` | Show what works, what doesn't, and how to fix it |
-
-## iroh and Tailscale
-
-Both machines only need iroh, and Tailscale is used when it's there. The connection is the same either way: iroh's
-encrypted QUIC, tied to the same keys and checked against the same allowlist. A tailnet device that isn't paired is
-refused like any other.
-
-- **The host** also listens on its Tailscale addresses, at UDP port 47100. Turn that off with `--no-tailscale`, or
-  change the port with `--tailscale-port N`.
-- **The client** picks the path with `--transport` (or `PI_ROAM_REMOTE_DESKTOP_TRANSPORT`):
-  - `auto` (default): every path iroh knows, plus the tailnet. It keeps whichever is fastest.
-  - `iroh`: iroh only, never the tailnet.
-  - `tailscale`: the tailnet only. There are no relays, and traffic can't leave any other way.
-- The Screen's badge shows the path in use (**Direct**, **Tailscale** or **Relayed**) and the round-trip time.
 
 ## Security
 
@@ -122,7 +108,7 @@ node node/bin/pi-roam-remote-desktop.js --help   # the CLI from source (npm's bu
 
 | Where | What |
 | --- | --- |
-| `shared/` | The wire format: frames, protocol, pairing, tailnet addresses |
+| `shared/` | The wire format: frames, protocol, pairing |
 | `node/src/host.ts`, `client.ts` | The host and the client helper (the only processes that use iroh) |
 | `node/src/backends/rfb.ts` | VNC, including the watch filter |
 | `node/src/fake-vnc.ts` | A fake VNC server (a moving test pattern) for tests and demos |
@@ -135,7 +121,7 @@ helper, and the plugin reaches it over a Unix socket.
 
 - Agents can take screenshots but can't click or type. A person takes control in the live view.
 - `capture` uses macOS's `screencapture`. Other hosts show the live view but not screenshots.
-- VNC sends changed rectangles, not video. It's smooth over a direct or tailnet path, but slower through a relay or on
+- VNC sends changed rectangles, not video. It's smooth over a direct path, but slower through a relay or on
   big screens.
 - Taking away someone's Control ends their next session, not the one already open.
 - There's no signed app yet: the host runs on Node.

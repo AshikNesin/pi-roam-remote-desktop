@@ -47,13 +47,8 @@ export type HostConfig = {
 	};
 	/** Ask on this machine before a Roam takes control. */
 	readonly askBeforeControl: boolean;
-	/** Answer on this machine's Tailscale addresses too, at a fixed UDP port so a saved address keeps working. */
-	readonly tailscale: { readonly enabled: boolean; readonly port: number };
 	readonly allow: readonly AllowEntry[];
 };
-
-/** The UDP port the host's iroh endpoint binds when Tailscale is on (any free port works; this one is the default). */
-export const DEFAULT_TAILSCALE_PORT = 47100;
 
 export function defaultHostConfig(): HostConfig {
 	return {
@@ -63,7 +58,6 @@ export function defaultHostConfig(): HostConfig {
 			rfb: { host: "127.0.0.1", port: 5900 },
 		},
 		askBeforeControl: false,
-		tailscale: { enabled: true, port: DEFAULT_TAILSCALE_PORT },
 		allow: [],
 	};
 }
@@ -90,7 +84,11 @@ export function hostConfigPath(): string {
 }
 
 export async function readHostConfig(): Promise<HostConfig> {
-	const stored = await readJsonFile<Partial<HostConfig>>(hostConfigPath(), {});
+	// Files from versions with a Tailscale setting carry it: it is dropped.
+	const { tailscale: _tailscale, ...stored } = await readJsonFile<Partial<HostConfig> & { tailscale?: unknown }>(
+		hostConfigPath(),
+		{},
+	);
 	const base = defaultHostConfig();
 	// Files written before screen-relay was removed may list it: keep only modes this version serves.
 	const modes = (stored.backend?.modes ?? []).filter((m) => MODES.includes(m));
@@ -104,7 +102,6 @@ export async function readHostConfig(): Promise<HostConfig> {
 				port: stored.backend?.rfb?.port ?? base.backend.rfb.port,
 			},
 		},
-		tailscale: { ...base.tailscale, ...stored.tailscale },
 		allow: stored.allow ?? [],
 	};
 }

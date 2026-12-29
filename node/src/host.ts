@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { readFile, rm } from "node:fs/promises";
 import { release, tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Connection, Endpoint, EndpointAddr, EndpointTicket, type Incoming, type SecretKey } from "@number0/iroh";
+import { type Connection, Endpoint, EndpointTicket, type Incoming, type SecretKey } from "@number0/iroh";
 import { closeFrame, FrameKind, readClose } from "../../shared/frames.ts";
 import { formatTicket, pairingProof, pairingWords, sameHex } from "../../shared/pairing.ts";
 import {
@@ -27,11 +27,9 @@ import {
 	type Request,
 	type RpcRequest,
 } from "../../shared/protocol.ts";
-import { isTailnetAddr, portOf, socketAddr } from "../../shared/tailnet.ts";
 import { type Backend, BackendError } from "./backends/types.ts";
 import type { AllowEntry, HostConfig } from "./config.ts";
 import { readFirstJson, requestStream } from "./quic.ts";
-import { tailnetIps } from "./tailscale.ts";
 import { VERSION } from "./version.ts";
 
 const encoder = new TextEncoder();
@@ -68,10 +66,8 @@ export type HostOptions = {
 	readonly backends: readonly Backend[];
 	/** `disabled` for tests and LAN-only use; default: n0's relays and DNS discovery. */
 	readonly relay?: "default" | "disabled";
-	/** Binds here; default: every interface, at `config.tailscale.port` while Tailscale is on, else any port. */
+	/** Binds here; default: every interface, any port. */
 	readonly bindAddr?: string;
-	/** This machine's Tailscale addresses (tests pass their own); default: from its network interfaces. */
-	readonly tailnetIps?: () => readonly string[];
 	readonly onEvent?: (event: HostEvent) => void;
 	/** Asks the person at this machine to accept a pairing; default: accept. */
 	readonly confirmPair?: (request: { label: string; peer: string; words: readonly string[] }) => Promise<boolean>;
@@ -110,36 +106,8 @@ export class Host {
 			for (const addr of addrs) builder.bindAddr(addr);
 			return builder.bind();
 		};
-		// A fixed port while Tailscale is on, both families: a Roam that saved this host's tailnet addresses reaches it
-		// after a restart. Port 0 (tests) means any.
-		const port = options.config.tailscale.port;
-		let endpoint: Endpoint;
-		let notice: string | undefined;
-		if (options.bindAddr !== undefined || !options.config.tailscale.enabled || port === 0) {
-			endpoint = await bind(options.bindAddr !== undefined ? [options.bindAddr] : []);
-		} else {
-			const tries = [[`0.0.0.0:${port}`, `[::]:${port}`], [`0.0.0.0:${port}`], []];
-			let last: unknown;
-			let bound: Endpoint | undefined;
-			for (const addrs of tries) {
-				try {
-					bound = await bind(addrs);
-					break;
-				} catch (error) {
-					last = error;
-				}
-			}
-			if (bound === undefined) throw last;
-			endpoint = bound;
-			const ports = endpoint.boundSockets().map(portOf);
-			if (!ports.every((p) => p === port)) {
-				notice =
-					`tailscale: UDP port ${port} isn't free on every address family (${(last as Error | undefined)?.message ?? "taken"}); ` +
-					"Roams find this host by iroh discovery where the port differs, until it gets the port back";
-			}
-		}
+		const endpoint = await bind(options.bindAddr !== undefined ? [options.bindAddr] : []);
 		const host = new Host(endpoint, options);
-		if (notice !== undefined) queueMicrotask(() => host.#emit({ type: "error", message: notice }));
 		void host.#acceptLoop();
 		return host;
 	}
@@ -165,8 +133,7 @@ export class Host {
 		const expiresAt = Date.now() + ttlMs;
 		this.#pending = { secret, expiresAt };
 		const own = this.#endpoint.addr();
-		const addresses = [...new Set([...own.directAddresses(), ...this.tailnet()])];
-		const endpoint = EndpointTicket.fromAddr(new EndpointAddr(own.id(), own.relayUrl(), addresses)).toString();
+		const endpoint = EndpointTicket.fromAddr(own).toString();
 		return { ticket: formatTicket({ endpoint, secret }), expiresAt };
 	}
 
@@ -209,25 +176,7 @@ export class Host {
 			preferred: modes[0] ?? this.#config.backend.modes[0] ?? "rfb",
 			rfbWatch: true,
 			version: VERSION,
-			...(this.tailnet().length > 0 ? { tailnet: this.tailnet() } : {}),
 		};
-	}
-
-	/** Where this host answers on its tailnet now (`ip:port`): empty when Tailscale is off here or turned off in
-	 * the config. Asked each time: Tailscale comes and goes. */
-	tailnet(): string[] {
-		if (!this.#config.tailscale.enabled) return [];
-		const ips = (this.#options.tailnetIps ?? tailnetIps)();
-		if (ips.length === 0) return [];
-		const sockets = this.#endpoint.boundSockets();
-		const v4 = sockets.find((s) => !s.startsWith("["));
-		const v6 = sockets.find((s) => s.startsWith("["));
-		const out: string[] = [];
-		for (const ip of ips) {
-			const port = portOf((ip.includes(":") ? v6 : v4) ?? "");
-			if (port !== undefined && port > 0) out.push(socketAddr(ip, port));
-		}
-		return out;
 	}
 
 	async close(): Promise<void> {
@@ -278,14 +227,7 @@ export class Host {
 			type: "connected",
 			peer,
 			label: entry.label,
-			path:
-				path === undefined
-					? "unknown"
-					: path.isRelay
-						? "relay"
-						: isTailnetAddr(path.remoteAddr)
-							? "tailscale"
-							: "direct",
+			path: path === undefined ? "unknown" : path.isRelay ? "relay" : "direct",
 		});
 		try {
 			for (;;) {
