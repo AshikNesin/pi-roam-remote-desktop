@@ -120,9 +120,6 @@ export function ScreenScreen({ held }: ThingViewProps<typeof ScreenKind, typeof 
 			<section aria-label={t("screenLabel", host.info.name)} style={WELL}>
 				{url !== undefined && <RfbView control={driving} onState={onState} url={url} />}
 			</section>
-			<Text data-selectable style={SUPPORTING}>
-				{t("words", host.words.join(" "))}
-			</Text>
 		</Stack>
 	);
 }

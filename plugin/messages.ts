@@ -28,7 +28,6 @@ export const messages = remoteDesktopPlugin.messages({
 		direct: "Direct",
 		relay: "Relayed",
 		noPath: "No path yet",
-		words: (words: string) => `Paired with the words ${words}`,
 		noModes: "The Mac isn't sharing its screen right now. To see why, run this on it:",
 		checkAgain: "Check again",
 		closedClean: "The connection was closed.",
