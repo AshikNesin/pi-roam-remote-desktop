@@ -1,0 +1,27 @@
+#!/bin/sh
+# Runs the Node that the installed Pi Roam runs on (Pi Roam's tests need Node 26 or newer).
+# Order: $PI_NODE, then the Node beside the `pi-roam` launcher's build, then `node` on PATH.
+set -eu
+if [ -n "${PI_NODE:-}" ]; then exec "$PI_NODE" "$@"; fi
+# The command-line install's launcher first: under npm, PATH starts with node_modules/.bin, whose pi-roam has no Node.
+for launcher in "$HOME/.local/bin/pi-roam" "$(command -v pi-roam 2>/dev/null || true)"; do
+	[ -n "$launcher" ] && [ -e "$launcher" ] || continue
+	self=$launcher
+	while [ -L "$self" ]; do
+		target=$(readlink "$self")
+		case $target in
+			/*) self=$target ;;
+			*) self=$(dirname "$self")/$target ;;
+		esac
+	done
+	build=$(CDPATH='' cd -P "$(dirname "$self")/.." && pwd)
+	if [ -x "$build/node/bin/node" ]; then
+		# npm puts its own Node in NODE and npm_node_execpath: point both at this one, so nothing starts the older Node.
+		PATH="$build/node/bin:$PATH"
+		NODE="$build/node/bin/node"
+		npm_node_execpath="$NODE"
+		export PATH NODE npm_node_execpath
+		exec "$build/node/bin/node" "$@"
+	fi
+done
+exec node "$@"

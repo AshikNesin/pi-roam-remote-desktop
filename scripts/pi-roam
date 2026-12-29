@@ -1,0 +1,8 @@
+#!/bin/sh
+# The installed Pi Roam's own launcher (it brings the Node it needs); npm's PATH puts node_modules/.bin first, whose
+# pi-roam would run on whatever Node is first on PATH.
+for launcher in "$HOME/.local/bin/pi-roam" "/usr/local/bin/pi-roam" "/opt/homebrew/bin/pi-roam"; do
+	if [ -x "$launcher" ]; then exec "$launcher" "$@"; fi
+done
+echo "scripts/pi-roam: Pi Roam isn't installed (https://pi.dev/roam)" >&2
+exit 1

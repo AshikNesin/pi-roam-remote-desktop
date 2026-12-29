@@ -1,0 +1,36 @@
+## [Unreleased]
+
+### Added
+
+- Tailscale as a second path beside iroh's: the host answers on its tailnet addresses (fixed UDP port 47100,
+  `--no-tailscale`, `--tailscale-port`) and tells paired Roams; the helper's `--transport auto|iroh|tailscale` picks
+  the paths (`auto`: every path, the fastest wins; `tailscale`: tailnet only, sockets bound to the tailnet addresses).
+- The Screen's badge shows **Tailscale** when the path is the tailnet; `doctor` reports each machine's tailnet.
+- `pair --yes` confirms a pairing without asking (for scripts and terminals with no one at them).
+
+### Changed
+
+- The Screen refreshes the host's info when opened (its modes and tailnet addresses).
+- `capture` screenshots are scaled to `width` (default 1280) on the host.
+
+### Removed
+
+- screen-relay mode (H.264 over WebCodecs): VNC through macOS Screen Sharing is the one mode, with nothing extra to
+  install on the host. `--modes` is gone; `host.json` files listing `screen-relay` read as VNC only.
+- The agents' `click`, `type`, `key` and `scroll` tools and the host's `input` call: agents only `capture` for now.
+- The Screen's stored host info is version 3 (versions 1 and 2 read with screen-relay dropped from their modes).
+
+### Fixed
+
+- The VNC viewer crashed in Pi Roam ("default is not a constructor"): noVNC's CommonJS class is now resolved at load.
+
+## [0.1.0]
+
+### Added
+
+- `pi-roam-remote-desktop host`, `client`, `pair`, `list`, `revoke`, `doctor`, `service install|uninstall`, `fake-vnc`.
+- Pairing over iroh: single-use codes, an HMAC proof bound to both endpoint ids, the host's confirmation, four
+  matching words.
+- VNC mode (noVNC) with host-enforced watch-only; screen-relay mode (H.264 over WebCodecs) with per-channel grants.
+- The `pi-roam-remote-desktop` plugin: the Screen kind (Watch and Control ticks), the live socket route, the page, and the
+  agents' `capture`, `click`, `type`, `key`, `scroll` tools.
