@@ -2,7 +2,7 @@
 // sets the machine up and waits, and Create pairs with it (server's `making`). Nothing is carried back by hand.
 // A machine already set up may print a pairing code instead (`pi-roam-remote-desktop pair`): the form takes that too.
 
-import { CodeSnippet, Collapsible, CopyButton, Field, Input, Stack, Text } from "@earendil-works/elanor-react";
+import { Button, CodeSnippet, Collapsible, CopyButton, Field, Input, Stack, Text } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
 import { type MakeProps, useMakeState, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
@@ -35,7 +35,7 @@ export function ScreenMake({ onState, blocked }: MakeProps<Static<typeof ScreenI
 	);
 	const command = setupCommand(invite);
 	return (
-		<Stack align="stretch" data-remote-desktop-make gap="medium">
+		<Stack align="stretch" data-remote-desktop-make gap="medium" style={FORM}>
 			<Stack align="stretch" gap="small">
 				<Text>{t("makeStepRun")}</Text>
 				<Stack align="center" direction="row" gap="small">
@@ -48,8 +48,11 @@ export function ScreenMake({ onState, blocked }: MakeProps<Static<typeof ScreenI
 				<Text style={SUPPORTING}>{t("makeNote")}</Text>
 			</Stack>
 			<Collapsible.Root>
-				<Collapsible.Trigger>{t("makeHaveCode")}</Collapsible.Trigger>
-				<Collapsible.Panel>
+				{/* Elanor's Collapsible brings no look of its own: the trigger is drawn as a quiet button. */}
+				<Collapsible.Trigger render={<Button density="compact" hierarchy="tertiary" />}>
+					{t("makeHaveCode")}
+				</Collapsible.Trigger>
+				<Collapsible.Panel style={PANEL}>
 					<Field.Root invalid={trimmed !== "" && !looksRight}>
 						<Field.Label>{t("makeTicket")}</Field.Label>
 						<Input
@@ -70,4 +73,7 @@ export function ScreenMake({ onState, blocked }: MakeProps<Static<typeof ScreenI
 	);
 }
 
+// The sheet's body ends where the form does, right above its footer: room is left below the last control.
+const FORM = { paddingBottom: "var(--semantic-dimension-space-gap-large)" } as const;
+const PANEL = { paddingTop: "var(--semantic-dimension-space-gap-small)" } as const;
 const SUPPORTING = { color: "var(--semantic-color-text-secondary)" } as const;
