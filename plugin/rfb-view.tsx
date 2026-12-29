@@ -11,6 +11,43 @@ const RFB: typeof RFBImport =
 	typeof RFBImport === "function" ? RFBImport : (RFBImport as unknown as { default: typeof RFBImport }).default;
 type RFB = RFBImport;
 
+// macOS Screen Sharing never sends the pointer's shape (noVNC asks; the Mac doesn't answer) and leaves it out of the
+// picture, so noVNC would show no pointer at all. noVNC draws its "dot" cursor when the server's is empty: make that
+// an arrow. A server that does send a cursor still has its own shown.
+const ARROW = [
+	"X...........",
+	"XX..........",
+	"XOX.........",
+	"XOOX........",
+	"XOOOX.......",
+	"XOOOOX......",
+	"XOOOOOX.....",
+	"XOOOOOOX....",
+	"XOOOOOOOX...",
+	"XOOOOOOOOX..",
+	"XOOOOOOOOOX.",
+	"XOOOOOOXXXXX",
+	"XOOOXOOX....",
+	"XOOXXOOX....",
+	"XOX..XOOX...",
+	"XX...XOOX...",
+	"X.....XOOX..",
+	"......XOOX..",
+	".......XX...",
+];
+const arrowPixels = new Uint8Array(
+	ARROW.flatMap((row) =>
+		[...row].flatMap((c) => (c === "X" ? [0, 0, 0, 255] : c === "O" ? [255, 255, 255, 255] : [0, 0, 0, 0])),
+	),
+);
+RFB.cursors.dot = {
+	rgbaPixels: arrowPixels,
+	w: ARROW[0]!.length,
+	h: ARROW.length,
+	hotx: 0,
+	hoty: 0,
+};
+
 /** Where a live view is: connecting, showing the screen, or closed. */
 export type ViewerState = "connecting" | "live" | "closed";
 
@@ -38,9 +75,11 @@ export function RfbView({
 		rfb.scaleViewport = true;
 		rfb.focusOnClick = control;
 		rfb.background = "transparent";
+		rfb.showDotCursor = true; // the arrow above, while the server sends no cursor
 		rfb.addEventListener("connect", () => onState("live"));
 		rfb.addEventListener("disconnect", (event) => {
 			const clean = (event as CustomEvent<{ clean: boolean }>).detail?.clean;
+			setAsked(undefined);
 			onState("closed", clean ? "closed" : "the connection was lost");
 		});
 		rfb.addEventListener("securityfailure", (event) => {
@@ -71,7 +110,11 @@ export function RfbView({
 					style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center" }}
 				>
 					<Stack gap="small">
-						<Text>The Mac's screen sharing asks for its password (it stays on this page).</Text>
+						<Text>
+							{asked.includes("username")
+								? "Log in with an account on the Mac (it stays on this page)."
+								: "Screen Sharing's VNC password, from System Settings → Sharing → Screen Sharing (it stays on this page)."}
+						</Text>
 						{asked.includes("username") && (
 							<Input
 								autoComplete="username"

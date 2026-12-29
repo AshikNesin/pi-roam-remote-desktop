@@ -1,14 +1,16 @@
 // The host's backend: the raw VNC (RFB) stream of a VNC server on this machine's loopback (macOS Screen Sharing, TigerVNC,
 // TightVNC, or the fake test-pattern server). Each `rfb` channel is one TCP connection; its bytes go both ways as
-// binary frames, unchanged, so noVNC in the page speaks RFB end to end.
+// binary frames, so noVNC in the page speaks RFB end to end. Both directions are followed (rfb-stream.ts):
 //
-// A `watch` grant is enforced here: the viewer's bytes are parsed as RFB client messages and every input message
-// (key, pointer, clipboard, QEMU key) is dropped. That needs the security handshake to be one this parser follows
-// (None or VNC password, RFB 3.7/3.8); with any other (Apple's ARD logins) a watch is refused rather than unenforced.
+// - A `watch` grant is enforced here: the server's login list is cut to what the host can follow (None, the VNC
+//   password) and every input message (key, pointer, clipboard, QEMU key) is dropped.
+// - Updates are paced from here: the host keeps a request waiting at the server, so changes stream to the page
+//   without a round trip to the page for each one.
 
 import { connect, type Socket } from "node:net";
 import { FrameKind } from "../../../shared/frames.ts";
 import { CHANNEL_CLOSE } from "../../../shared/protocol.ts";
+import { clientSide, RfbSession, RfbStream, serverSide, UpdatePacer, updateRequest } from "./rfb-stream.ts";
 import { type Backend, BackendError, type ChannelSink, type OpenChannel, type OpenOptions } from "./types.ts";
 
 export type RfbOptions = { readonly host: string; readonly port: number };
@@ -47,7 +49,9 @@ export class RfbBackend implements Backend {
 	async open(options: OpenOptions, sink: ChannelSink): Promise<OpenChannel> {
 		if (options.channel !== "rfb") throw new BackendError("unsupported", `rfb has no ${options.channel} channel`);
 		const socket = await this.#connect();
-		const filter = options.grant === "watch" ? new WatchFilter() : undefined;
+		const session = new RfbSession(options.grant === "watch");
+		const fromServer = new RfbStream(serverSide(session));
+		const fromViewer = new RfbStream(clientSide(session));
 		let closed = false;
 		const end = (code: number, reason: string) => {
 			if (closed) return;
@@ -55,30 +59,35 @@ export class RfbBackend implements Backend {
 			socket.destroy();
 			sink.close(code, reason);
 		};
-		socket.on("data", (data: Buffer) => sink.message(FrameKind.binary, new Uint8Array(data)));
+		const pacer = new UpdatePacer(() => {
+			// Only between the viewer's whole messages: its stream must be followed, and the init through.
+			if (closed || !session.ready || fromServer.opaque !== undefined || fromViewer.opaque !== undefined)
+				return false;
+			if (session.width === 0 || session.height === 0) return false;
+			socket.write(updateRequest(session.width, session.height));
+			return true;
+		});
+		session.onUpdate = () => pacer.update();
+		session.onRequest = () => pacer.request();
+		socket.on("data", (data: Buffer) => {
+			const step = fromServer.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+			if (step.pass.byteLength > 0) sink.message(FrameKind.binary, step.pass);
+			if (step.kind === "refuse") end(CHANNEL_CLOSE.forbidden, step.reason);
+		});
 		socket.on("close", () => end(CHANNEL_CLOSE.backendGone, "vnc server closed"));
 		socket.on("error", () => end(CHANNEL_CLOSE.backendGone, "vnc server error"));
 		return {
 			send: (kind, payload) => {
 				if (closed || kind !== FrameKind.binary) return;
-				if (filter === undefined) {
-					socket.write(payload);
-					return;
-				}
-				const result = filter.push(payload);
-				if (result.kind === "refuse") {
-					end(CHANNEL_CLOSE.forbidden, result.reason);
-					return;
-				}
-				if (result.pass.byteLength > 0) socket.write(result.pass);
+				const step = fromViewer.push(payload);
+				if (step.pass.byteLength > 0) socket.write(step.pass);
+				if (step.kind === "refuse") end(CHANNEL_CLOSE.forbidden, step.reason);
 			},
-			close: (code, reason) => {
+			close: () => {
 				if (closed) return;
 				closed = true;
 				socket.end();
 				socket.destroy();
-				void code;
-				void reason;
 			},
 		};
 	}
@@ -99,119 +108,18 @@ export class RfbBackend implements Backend {
 	}
 }
 
-/** Client message sizes after the handshake: a fixed size, or how to read the variable part. */
-type Step = { kind: "refuse"; reason: string } | { kind: "ok"; pass: Uint8Array };
-
-/**
- * Follows the viewer's side of an RFB connection and drops its input messages. States: the 12-byte version, the
- * security choice (one byte, 3.7+), a VNC password response (16 bytes), ClientInit (one byte), then messages.
- */
+/** Follows a viewer's stream as a watcher's: input messages dropped (kept for its tests; the backend uses the stream). */
 export class WatchFilter {
-	#buffer: Uint8Array = new Uint8Array(0);
-	#state: "version" | "choice" | "response" | "init" | "messages" = "version";
+	readonly #stream: RfbStream;
 
-	push(chunk: Uint8Array): Step {
-		this.#buffer = concat(this.#buffer, chunk);
-		const out: Uint8Array[] = [];
-		for (;;) {
-			const step = this.#next();
-			if (step === "wait") break;
-			if (step.kind === "refuse") return step;
-			if (step.pass.byteLength > 0) out.push(step.pass);
-		}
-		return { kind: "ok", pass: out.length === 1 ? out[0]! : concat(...out) };
+	constructor() {
+		const session = new RfbSession(true);
+		session.serverMinor = 8;
+		this.#stream = new RfbStream(clientSide(session));
 	}
 
-	#take(n: number): Uint8Array {
-		const head = this.#buffer.subarray(0, n);
-		this.#buffer = this.#buffer.subarray(n);
-		return head;
+	push(chunk: Uint8Array): { kind: "ok"; pass: Uint8Array } | { kind: "refuse"; reason: string } {
+		const step = this.#stream.push(chunk);
+		return step.kind === "ok" ? step : { kind: "refuse", reason: step.reason };
 	}
-
-	#next(): Step | "wait" {
-		const b = this.#buffer;
-		switch (this.#state) {
-			case "version": {
-				if (b.byteLength < 12) return "wait";
-				const version = new TextDecoder().decode(b.subarray(0, 12));
-				if (!/^RFB 003\.00[78]\n$/.test(version) && !/^RFB 003\.8\d\d\n$/.test(version)) {
-					return { kind: "refuse", reason: `watch-only needs RFB 3.7 or 3.8 (viewer sent ${version.trim()})` };
-				}
-				this.#state = "choice";
-				return { kind: "ok", pass: this.#take(12) };
-			}
-			case "choice": {
-				if (b.byteLength < 1) return "wait";
-				const type = b[0]!;
-				if (type !== 1 && type !== 2) {
-					return { kind: "refuse", reason: `watch-only can't follow VNC security type ${type}` };
-				}
-				this.#state = type === 2 ? "response" : "init";
-				return { kind: "ok", pass: this.#take(1) };
-			}
-			case "response": {
-				if (b.byteLength < 16) return "wait";
-				this.#state = "init";
-				return { kind: "ok", pass: this.#take(16) };
-			}
-			case "init": {
-				if (b.byteLength < 1) return "wait";
-				this.#state = "messages";
-				return { kind: "ok", pass: this.#take(1) };
-			}
-			case "messages": {
-				if (b.byteLength < 1) return "wait";
-				const size = messageSize(b);
-				if (size === "unknown") return { kind: "refuse", reason: `watch-only: unknown RFB message ${b[0]}` };
-				if (size === "wait" || b.byteLength < size) return "wait";
-				const message = this.#take(size);
-				return { kind: "ok", pass: INPUT_MESSAGES.has(message[0]!) ? new Uint8Array(0) : message };
-			}
-		}
-	}
-}
-
-/** KeyEvent, PointerEvent, ClientCutText, XVP and QEMU (extended key) messages: dropped for watchers. */
-const INPUT_MESSAGES = new Set([4, 5, 6, 250, 255]);
-
-/** The whole size of the client message at the start of `b`, "wait" for more bytes, or "unknown". */
-function messageSize(b: Uint8Array): number | "wait" | "unknown" {
-	const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
-	switch (b[0]) {
-		case 0: // SetPixelFormat
-			return 20;
-		case 2: // SetEncodings: u16 count at 2
-			return b.byteLength < 4 ? "wait" : 4 + 4 * view.getUint16(2);
-		case 3: // FramebufferUpdateRequest
-			return 10;
-		case 4: // KeyEvent
-			return 8;
-		case 5: // PointerEvent
-			return 6;
-		case 6: // ClientCutText: u32 length at 4 (negative: extended, abs length)
-			return b.byteLength < 8 ? "wait" : 8 + Math.abs(view.getInt32(4));
-		case 150: // EnableContinuousUpdates
-			return 10;
-		case 248: // ClientFence: 3 padding, u32 flags, u8 length, payload
-			return b.byteLength < 9 ? "wait" : 9 + view.getUint8(8);
-		case 250: // XVP
-			return 4;
-		case 251: // SetDesktopSize: u8 screens at 6, 16 bytes each
-			return b.byteLength < 8 ? "wait" : 8 + 16 * view.getUint8(6);
-		case 255: // QEMU client message: submessage 0 is the extended key event
-			return b.byteLength < 2 ? "wait" : b[1] === 0 ? 12 : "unknown";
-		default:
-			return "unknown";
-	}
-}
-
-function concat(...parts: Uint8Array[]): Uint8Array {
-	const total = parts.reduce((n, p) => n + p.byteLength, 0);
-	const out = new Uint8Array(total);
-	let at = 0;
-	for (const p of parts) {
-		out.set(p, at);
-		at += p.byteLength;
-	}
-	return out;
 }

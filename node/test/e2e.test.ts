@@ -205,7 +205,8 @@ describe("rpc", () => {
 
 	it("reports a direct path", async () => {
 		const path = await local.status(sock, hostRef);
-		assert.equal(path.kind, "direct");
+		// On a machine that's on a tailnet, iroh may pick its 100.x address even to itself.
+		assert.ok(path.kind === "direct" || path.kind === "tailscale", path.kind);
 	});
 });
 

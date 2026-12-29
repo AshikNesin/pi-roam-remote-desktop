@@ -1,3 +1,19 @@
+## [0.1.1] - 2026-12-29
+
+### Fixed
+
+- Watching a Mac showed nothing: macOS offers Apple's logins first, noVNC took one, and the host (which can't follow
+  it for a watcher) dropped the connection. The host now offers watchers only the VNC password login, and says how to
+  turn it on when the Mac offers none.
+- No pointer over the screen: macOS never sends its cursor, so the page now draws an arrow while the server sends none.
+- The login form stayed up after the connection dropped, and didn't say which password it wanted.
+
+### Changed
+
+- Faster updates over slow paths: the host keeps a screen-update request waiting at the VNC server (at most two
+  updates ahead of the page), so changes stream as they happen instead of one per round trip to the page. Twice the
+  update rate on a 170 ms path against macOS Screen Sharing.
+
 ## [0.1.0] - 2026-12-29
 
 First release on npm: `npm install -g pi-roam-remote-desktop`, and `pi-roam plugin install npm:pi-roam-remote-desktop`.
