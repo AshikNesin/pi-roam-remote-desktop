@@ -65,7 +65,7 @@ drive it (this needs Editor access):
 ![Controlling the Mac from Pi Roam](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/live-controlling.png)
 
 > **Try it without Screen Sharing.** `npx pi-roam-remote-desktop host --fake-vnc --pair` serves a moving
-> test pattern instead of a real screen, which is what the screenshots here show. Paste the code it prints under
+> test pattern instead of a real screen. Paste the code it prints under
 > **Have a pairing code instead?**
 
 ## Opening a Screen without a password
