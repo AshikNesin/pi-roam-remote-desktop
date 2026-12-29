@@ -73,11 +73,15 @@ export function RfbView({
 		// The socket is made here so the host's own messages (text: where the machine's pointer is) can be read beside
 		// the VNC stream; noVNC takes a text message for no bytes.
 		const socket = new WebSocket(url);
+		let place: [number, number] | undefined;
 		const onMessage = (event: MessageEvent) => {
 			if (typeof event.data !== "string") return;
 			try {
 				const [x, y] = (JSON.parse(event.data) as { pointer?: [number, number] }).pointer ?? [];
-				if (typeof x === "number" && typeof y === "number") placePointer(x, y);
+				if (typeof x === "number" && typeof y === "number") {
+					place = [x, y];
+					placePointer(x, y);
+				}
 			} catch {
 				// not ours
 			}
@@ -94,6 +98,13 @@ export function RfbView({
 		};
 		socket.addEventListener("message", onMessage);
 		const rfb = new RFB(element, socket, { shared: true });
+		// The picture changes size (the first update, the pane): the arrow keeps its place on it.
+		const resized = new ResizeObserver(() => {
+			if (place !== undefined) placePointer(place[0], place[1]);
+		});
+		resized.observe(element);
+		const canvas = element.querySelector("canvas");
+		if (canvas !== null) resized.observe(canvas);
 		client.current = rfb;
 		rfb.viewOnly = !control;
 		rfb.scaleViewport = true;
@@ -115,6 +126,7 @@ export function RfbView({
 		return () => {
 			client.current = undefined;
 			socket.removeEventListener("message", onMessage);
+			resized.disconnect();
 			if (pointer.current !== null) pointer.current.style.display = "none";
 			rfb.disconnect();
 		};
