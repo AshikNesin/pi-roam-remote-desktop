@@ -79,7 +79,7 @@ function serve(socket: Socket, events: FakeVncEvents): void {
 		socket.write(framebufferUpdate(format, frame++));
 	};
 
-	socket.on("data", (data) => {
+	socket.on("data", (data: Buffer) => {
 		buffer = Buffer.concat([buffer, data]);
 		for (;;) {
 			if (state === "version") {

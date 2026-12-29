@@ -18,7 +18,8 @@ See and control your Mac mini (or any machine) from [Pi Roam](https://pi.dev/roa
 You need:
 
 - [Pi Roam](https://pi.dev/roam) on the machine you'll view from.
-- [Node](https://nodejs.org) 23.6 or newer on both machines. The CLI runs its TypeScript directly, with no build step.
+- [Node](https://nodejs.org) 26 (the current LTS) on both machines: `brew install node`, or `nvm install` in this folder
+  (it reads `.nvmrc`). The CLI runs its TypeScript directly, with no build step.
 - On the machine you want to see (the host), macOS with Screen Sharing.
 
 ### 1. Install, on both machines

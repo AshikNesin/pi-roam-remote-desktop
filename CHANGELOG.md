@@ -10,6 +10,8 @@
 
 ### Changed
 
+- Needs Node 26 (the current LTS, as Pi Roam does): `engines`, `.nvmrc`, `@types/node` 26, and the CLI and `doctor`
+  say so on older Node. Pi Roam's dev packages come from npm.
 - The Screen refreshes the host's info when opened (its modes and tailnet addresses).
 - `capture` screenshots are scaled to `width` (default 1280) on the host.
 

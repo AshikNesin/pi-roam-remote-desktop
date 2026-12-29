@@ -406,11 +406,7 @@ async function doctor(): Promise<number> {
 		console.log(`${ok === true ? "✓" : ok === "warn" ? "!" : "✗"} ${label.padEnd(16)} ${detail}`);
 	};
 	const major = Number(process.versions.node.split(".")[0]);
-	line(
-		major >= 23,
-		"node",
-		`${process.version}${major >= 23 ? "" : " (needs 23.6 or newer to run TypeScript directly)"}`,
-	);
+	line(major >= 26, "node", `${process.version}${major >= 26 ? "" : " (needs Node 26 or newer: https://nodejs.org)"}`);
 	const config = await readHostConfig();
 	line(true, "config", hostConfigPath());
 	for (const backend of backendsOf(config)) {

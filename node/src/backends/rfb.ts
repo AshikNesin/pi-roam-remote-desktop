@@ -32,7 +32,7 @@ export class RfbBackend implements Backend {
 				resolve({ ok, detail });
 			};
 			socket.setTimeout(2000, () => done(false, `no answer from ${this.#where()}`));
-			socket.once("data", (data) => {
+			socket.once("data", (data: Buffer) => {
 				const version = data.subarray(0, 12).toString("latin1").trim();
 				done(version.startsWith("RFB "), version.startsWith("RFB ") ? `${version} at ${this.#where()}` : "not RFB");
 			});
@@ -55,7 +55,7 @@ export class RfbBackend implements Backend {
 			socket.destroy();
 			sink.close(code, reason);
 		};
-		socket.on("data", (data) => sink.message(FrameKind.binary, new Uint8Array(data)));
+		socket.on("data", (data: Buffer) => sink.message(FrameKind.binary, new Uint8Array(data)));
 		socket.on("close", () => end(CHANNEL_CLOSE.backendGone, "vnc server closed"));
 		socket.on("error", () => end(CHANNEL_CLOSE.backendGone, "vnc server error"));
 		return {
