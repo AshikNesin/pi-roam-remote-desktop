@@ -1,15 +1,31 @@
 {
 	"name": "pi-roam-remote-desktop",
 	"version": "0.1.0",
-	"private": true,
 	"type": "module",
-	"description": "See and control your other machines from Pi Roam, over iroh peer-to-peer QUIC.",
+	"description": "See and control your Mac from Pi Roam, peer to peer over iroh (and Tailscale), using macOS Screen Sharing.",
 	"license": "Apache-2.0",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/AshikNesin/pi-roam-remote-desktop.git"
+	},
+	"homepage": "https://github.com/AshikNesin/pi-roam-remote-desktop#readme",
+	"bugs": "https://github.com/AshikNesin/pi-roam-remote-desktop/issues",
+	"keywords": [
+		"pi-roam",
+		"pi-roam-plugin",
+		"remote-desktop",
+		"vnc",
+		"novnc",
+		"iroh",
+		"tailscale",
+		"screen-sharing",
+		"macos"
+	],
 	"exports": {
 		"./contract": "./plugin/contract.ts"
 	},
 	"bin": {
-		"pi-roam-remote-desktop": "./node/bin/pi-roam-remote-desktop.js"
+		"pi-roam-remote-desktop": "./dist/pi-roam-remote-desktop.js"
 	},
 	"engines": {
 		"node": ">=26.15.1"
@@ -27,6 +43,11 @@
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.10.0"
 	},
+	"peerDependenciesMeta": {
+		"@earendil-works/pi-roam": {
+			"optional": true
+		}
+	},
 	"devDependencies": {
 		"@biomejs/biome": "2.3.5",
 		"@earendil-works/elanor-react": "0.3.0",
@@ -37,17 +58,29 @@
 		"@types/react": "19.2.14",
 		"@types/react-dom": "19.2.3",
 		"@types/ws": "8.18.1",
+		"esbuild": "0.28.2",
 		"jsdom": "31.0.1",
 		"react": "19.3.0",
 		"react-dom": "19.3.0",
 		"typescript": "7.1.1-rc"
 	},
 	"scripts": {
+		"build": "esbuild node/bin/pi-roam-remote-desktop.js --bundle --platform=node --format=esm --target=node26 --packages=external --outfile=dist/pi-roam-remote-desktop.js --log-level=warning",
+		"prepack": "npm run build",
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && scripts/pi-roam plugin check .",
 		"test": "npm run test:node && npm run test:plugin",
 		"test:node": "scripts/pi-node --test --test-timeout=60000 \"node/test/*.test.ts\" \"shared/test/*.test.ts\"",
 		"test:plugin": "scripts/pi-node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"plugin/test/*.test.ts\"",
 		"test:page": "scripts/pi-node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/page --test --test-timeout=120000 --test-force-exit \"plugin/test/*.test.tsx\""
-	}
+	},
+	"files": [
+		"dist/",
+		"node/src/",
+		"shared/",
+		"plugin/",
+		"!**/test/",
+		"tsconfig.json",
+		"CHANGELOG.md"
+	]
 }

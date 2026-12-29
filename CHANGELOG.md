@@ -1,4 +1,7 @@
-## [Unreleased]
+## [0.1.0] - 2026-12-29
+
+First release on npm: `npm install -g pi-roam-remote-desktop`, and `pi-roam plugin install npm:pi-roam-remote-desktop`.
+The CLI ships bundled in `dist/` (Node won't run TypeScript from `node_modules`); Pi Roam is an optional peer.
 
 ### Added
 

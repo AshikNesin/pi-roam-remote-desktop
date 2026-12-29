@@ -13,7 +13,7 @@ import { execFile, spawn } from "node:child_process";
 import { watch } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 import { Endpoint, RelayMode } from "@number0/iroh";
@@ -473,7 +473,8 @@ async function service(args: string[]): Promise<number> {
 		console.log(`✓ removed ${label}`);
 		return 0;
 	}
-	const bin = new URL("../bin/pi-roam-remote-desktop.js", import.meta.url).pathname;
+	// The command that was run: npm's bin link when installed (it survives upgrades), the source file in a checkout.
+	const bin = resolve(process.argv[1] ?? "");
 	const logs = join(configDir(), `${role}.log`);
 	const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

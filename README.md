@@ -3,7 +3,7 @@
 See and control your Mac mini (or any machine) from [Pi Roam](https://pi.dev/roam), peer to peer over
 [iroh](https://iroh.computer). It uses the Screen Sharing the Mac already has, so there's no new screen server to install.
 
-![A Screen in Pi Roam, live and watching](docs/screenshots/live-watching.png)
+![A Screen in Pi Roam, live and watching](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/live-watching.png)
 
 - **No port forwarding, VPN or account.** iroh connects the two machines directly where it can, and through a relay
   where it can't. The relay can't read anything: the connection is end-to-end encrypted either way.
@@ -18,17 +18,13 @@ See and control your Mac mini (or any machine) from [Pi Roam](https://pi.dev/roa
 You need:
 
 - [Pi Roam](https://pi.dev/roam) on the machine you'll view from.
-- [Node](https://nodejs.org) 26 (the current LTS) on both machines: `brew install node`, or `nvm install` in this folder
-  (it reads `.nvmrc`). The CLI runs its TypeScript directly, with no build step.
+- [Node](https://nodejs.org) 26 (the current LTS) on both machines, for example `brew install node` or `nvm install 26`.
 - On the machine you want to see (the host), macOS with Screen Sharing.
 
 ### 1. Install, on both machines
 
 ```sh
-git clone https://github.com/AshikNesin/pi-roam-remote-desktop.git
-cd pi-roam-remote-desktop
-npm install --omit=dev
-npm link            # puts `pi-roam-remote-desktop` on your PATH
+npm install -g pi-roam-remote-desktop
 ```
 
 ### 2. Set up the host (the Mac you want to see)
@@ -54,7 +50,7 @@ npm link            # puts `pi-roam-remote-desktop` on your PATH
 
 ```sh
 pi-roam-remote-desktop service install client
-pi-roam plugin install ~/path/to/pi-roam-remote-desktop
+pi-roam plugin install npm:pi-roam-remote-desktop
 ```
 
 The client is a small helper that holds this machine's iroh key. Pi Roam talks to it over a local socket.
@@ -63,12 +59,12 @@ The client is a small helper that holds this machine's iroh key. Pi Roam talks t
 
 In Pi Roam, choose **More to make (+) → New thing… → Screen** and paste the code.
 
-![Pasting the pairing code into a new Screen](docs/screenshots/pair.png)
+![Pasting the pairing code into a new Screen](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/pair.png)
 
 The host asks you to confirm, and both sides show the same four words. Check that they match, and the screen opens
 live. **Take control** to drive it (this needs Editor access):
 
-![Controlling the Mac from Pi Roam](docs/screenshots/live-controlling.png)
+![Controlling the Mac from Pi Roam](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/live-controlling.png)
 
 > **Try it without a Mac.** `pi-roam-remote-desktop host --fake-vnc --pair` serves a moving test pattern instead of a
 > real screen, which is what the screenshots above show.
@@ -115,9 +111,13 @@ refused like any other.
 ## Develop
 
 ```sh
+git clone https://github.com/AshikNesin/pi-roam-remote-desktop.git && cd pi-roam-remote-desktop
+nvm install         # Node 26, from .nvmrc
 npm install         # dev dependencies too: Pi Roam's types and test kit
+pi-roam plugin install .   # run the plugin from this checkout
 npm test            # Node tests (incl. end to end over real iroh) and the plugin's tests
 npm run check       # tsc, Biome and Pi Roam's plugin check
+node node/bin/pi-roam-remote-desktop.js --help   # the CLI from source (npm's build bundles it into dist/)
 ```
 
 | Where | What |
@@ -139,6 +139,14 @@ helper, and the plugin reaches it over a Unix socket.
   big screens.
 - Taking away someone's Control ends their next session, not the one already open.
 - There's no signed app yet: the host runs on Node.
+
+## Update
+
+```sh
+npm install -g pi-roam-remote-desktop@latest
+pi-roam-remote-desktop service install host     # or client: restarts the service on the new version
+pi-roam plugin update npm:pi-roam-remote-desktop
+```
 
 ## License
 
