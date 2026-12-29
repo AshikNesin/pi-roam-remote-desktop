@@ -1,5 +1,5 @@
 // The screen kind on the server. A screen is paired by its make (`making`): the pairing code goes to the client
-// sidecar beside Pi Roam (`pi-roam-remote-desktop client`), which holds this Roam's iroh identity and talks QUIC to the host.
+// iroh helper (`helper.ts` starts it in this process), which holds this Roam's iroh identity and talks QUIC to the host.
 // Live channels don't go through Chord: `watch`/`control` answer a single-use address of this plugin's socket route,
 // signed in as the calling person for that path only; the route bridges the page's WebSocket to a sidecar channel.
 // The grant (watch or control) is decided here, from the tick the caller holds, and enforced again by the host.
@@ -22,6 +22,7 @@ import { parseTicket } from "../shared/pairing.ts";
 import type { Channel, Grant, HostInfo } from "../shared/protocol.ts";
 import { PROTOCOL_VERSION } from "../shared/protocol.ts";
 import { PairedHost, ScreenKind } from "./contract.ts";
+import { ensureHelper, withHelper } from "./helper.ts";
 import { remoteDesktopPlugin } from "./plugin.ts";
 
 /** The socket route: `/x/pi-roam-remote-desktop/live/<thing>/<nonce>`. */
@@ -66,6 +67,10 @@ type Pending = {
 };
 
 export default defineFacet((host) => {
+	// Started now, so the first pairing doesn't wait for it; a call made before it's up starts it too (`withHelper`).
+	void ensureHelper().catch((error: unknown) => {
+		console.error(`pi-roam-remote-desktop: its iroh helper didn't start: ${(error as Error).message}`);
+	});
 	const pending = new Map<string, Pending>();
 	const sweep = () => {
 		const now = Date.now();
@@ -196,14 +201,16 @@ export default defineFacet((host) => {
 async function bridge(socket: import("ws").WebSocket, entry: Pending): Promise<void> {
 	let channel: local.LocalChannel;
 	try {
-		channel = await local.open(clientSocketPath(), entry.host, {
-			t: "open",
-			v: PROTOCOL_VERSION,
-			channel: entry.channel,
-			grant: entry.grant,
-			viewer: entry.viewer,
-			take: entry.take,
-		});
+		channel = await withHelper(() =>
+			local.open(clientSocketPath(), entry.host, {
+				t: "open",
+				v: PROTOCOL_VERSION,
+				channel: entry.channel,
+				grant: entry.grant,
+				viewer: entry.viewer,
+				take: entry.take,
+			}),
+		);
 	} catch (error) {
 		const code = error instanceof local.LocalError && error.code === "forbidden" ? 4103 : 4104;
 		socket.close(code, (error as Error).message.slice(0, 120));
@@ -235,19 +242,13 @@ async function bridge(socket: import("ws").WebSocket, entry: Pending): Promise<v
 	});
 }
 
-/** Calls the sidecar, saying how to start it when it isn't running. */
+/** Calls the helper, in words a person can act on when it refuses. */
 async function sidecar<T>(call: () => Promise<T>): Promise<T> {
 	try {
-		return await call();
+		return await withHelper(call);
 	} catch (error) {
 		if (error instanceof local.LocalError) {
 			if (error.code === "not-paired") throw forbidden(`pi-roam-remote-desktop: ${error.message}`);
-			if (error.code === "sidecar") {
-				throw invalid(
-					"args",
-					"pi-roam-remote-desktop: the Pi Roam Remote Desktop client isn't running beside Pi Roam: run `pi-roam-remote-desktop client`",
-				);
-			}
 			throw invalid("args", `pi-roam-remote-desktop: ${error.message}`);
 		}
 		throw error;

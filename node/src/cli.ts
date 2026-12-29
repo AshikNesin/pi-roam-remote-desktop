@@ -1,9 +1,10 @@
 // pi-roam-remote-desktop: the command for both ends.
 //
+//   pi-roam-remote-desktop setup                  the host in one go: Screen Sharing, the service, a pairing
 //   pi-roam-remote-desktop host [--pair] [--yes] [--fake-vnc] [--vnc-port N] [--no-relay]
 //   pi-roam-remote-desktop pair [--yes] [--ttl 5m]        open a pairing on the running host and confirm it here
 //   pi-roam-remote-desktop list | revoke <id>     the Roams paired with this host
-//   pi-roam-remote-desktop client [--no-relay]    the sidecar beside Pi Roam
+//   pi-roam-remote-desktop client [--no-relay]    the iroh helper on its own (Pi Roam's plugin starts one itself)
 //   pi-roam-remote-desktop doctor                 what works, what doesn't, and the fix
 //   pi-roam-remote-desktop service install|uninstall host|client [flags]    run at login (launchd)
 //   pi-roam-remote-desktop fake-vnc [--port N]    a test-pattern VNC server on loopback
@@ -17,23 +18,27 @@ import { Client } from "./client.ts";
 import { clientSocketPath, configDir, ensureConfigDir, readHostConfig, writeHostConfig } from "./config.ts";
 import { connectControl, type PairAsk, serveControl } from "./control.ts";
 import { doctor } from "./doctor.ts";
+import { run } from "./exec.ts";
 import { startFakeVnc } from "./fake-vnc.ts";
 import { Host, type HostEvent } from "./host.ts";
 import { loadOrCreateKey } from "./identity.ts";
 import { service } from "./service.ts";
+import { setup } from "./setup.ts";
 import { VERSION } from "./version.ts";
 
 const USAGE = `pi-roam-remote-desktop ${VERSION}: see and control your machines from Pi Roam, over iroh
 
 On the machine to show (the host):
+  pi-roam-remote-desktop setup                     everything in one go: checks Screen Sharing, runs the host
+        [--no-pair] [--fake-vnc] [--yes]           at login, and opens a pairing
   pi-roam-remote-desktop host [--pair] [--yes]     run the host; --pair opens a pairing at start
         [--vnc-port 5900] [--fake-vnc] [--no-relay]
   pi-roam-remote-desktop pair [--yes] [--ttl 5m]           open a pairing on the running host, confirm it here
   pi-roam-remote-desktop list                      the Roams paired with this host
   pi-roam-remote-desktop revoke <id-prefix>        unpair one (its connections close at once)
 
-Beside Pi Roam (the client):
-  pi-roam-remote-desktop client [--no-relay]       the sidecar the Roam plugin talks to
+Beside Pi Roam, nothing: its plugin brings the iroh helper itself. To run that helper on its own:
+  pi-roam-remote-desktop client [--no-relay]
 
 Both:
   pi-roam-remote-desktop doctor                    check keys, backends, permissions and the network
@@ -44,6 +49,8 @@ Both:
 export async function main(argv: string[]): Promise<number> {
 	const [command, ...rest] = argv;
 	switch (command) {
+		case "setup":
+			return setup(rest, pairCommand);
 		case "host":
 			return host(rest);
 		case "pair":
@@ -229,7 +236,7 @@ async function host(args: string[]): Promise<number> {
 		if (!values["no-relay"] && !(await h.online()))
 			console.log("  (no relay reached yet: the code may only work on this network)");
 		const { ticket, expiresAt } = h.openPairing(parseDuration(values.ttl));
-		printTicket(ticket, expiresAt);
+		await printTicket(ticket, expiresAt);
 	} else {
 		console.log("  pair one: pi-roam-remote-desktop pair   (in another terminal)");
 	}
@@ -244,10 +251,21 @@ async function host(args: string[]): Promise<number> {
 	return 0;
 }
 
-function printTicket(ticket: string, expiresAt: number): void {
+async function printTicket(ticket: string, expiresAt: number): Promise<void> {
 	const seconds = Math.round((expiresAt - Date.now()) / 1000);
 	const left = seconds < 90 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
-	console.log(`\nPairing code (works once, for ${left}). In Pi Roam: + New → Screen, paste it:\n\n${ticket}\n`);
+	// On the clipboard too, when a person is at a Mac's terminal: the code is long, and works once.
+	const copied =
+		process.platform === "darwin" &&
+		process.stdout.isTTY === true &&
+		(await run("pbcopy", [], { stdin: ticket, timeoutMs: 3000 }).then(
+			() => true,
+			() => false,
+		));
+	console.log(
+		`\nPairing code (works once, for ${left}${copied ? "; copied to the clipboard" : ""}). ` +
+			`In Pi Roam: + New → Screen, paste it:\n\n${ticket}\n`,
+	);
 }
 
 async function pairCommand(args: string[]): Promise<number> {
@@ -257,9 +275,7 @@ async function pairCommand(args: string[]): Promise<number> {
 	});
 	const socket = await connectControl();
 	if (socket === undefined) {
-		console.error(
-			"No host is running here. Start one with the pairing open:\n\n  pi-roam-remote-desktop host --pair\n",
-		);
+		console.error("No host is running here. Set it up (it then runs at login):\n\n  pi-roam-remote-desktop setup\n");
 		return 1;
 	}
 	socket.write(`${JSON.stringify({ op: "pair", ttlMs: parseDuration(values.ttl) })}\n`);
@@ -272,8 +288,7 @@ async function pairCommand(args: string[]): Promise<number> {
 				| { t: "confirm"; label: string; peer: string; words: string[] }
 				| { t: "done"; ok: boolean; message: string };
 			if (message.t === "ticket") {
-				printTicket(message.ticket, message.expiresAt);
-				console.log("Waiting for Roam…");
+				void printTicket(message.ticket, message.expiresAt).then(() => console.log("Waiting for Roam…"));
 			} else if (message.t === "confirm" && values.yes) {
 				console.log(`Pairing "${message.label}" without asking (--yes). Its words: ${message.words.join(" ")}`);
 				socket.write(`${JSON.stringify({ answer: true })}\n`);

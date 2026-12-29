@@ -1,4 +1,4 @@
-// The Roam side's way to the sidecar (`pi-roam-remote-desktop client`): one Unix socket connection per request, frames as on
+// The Roam side's way to the sidecar (the iroh helper, node/src/client.ts): one Unix socket connection per request, frames as on
 // QUIC. No iroh import here: the plugin's server facet bundles this file.
 
 import { connect, type Socket } from "node:net";
@@ -57,9 +57,7 @@ function dial(path: string, request: unknown, timeoutMs: number): Opened {
 			reject(
 				new LocalError(
 					missing ? "not-running" : "unavailable",
-					missing
-						? "the Pi Roam Remote Desktop client is not running on this machine (start it: pi-roam-remote-desktop client)"
-						: error.message,
+					missing ? "the iroh helper of Pi Roam Remote Desktop is not running on this machine" : error.message,
 				),
 			);
 		});

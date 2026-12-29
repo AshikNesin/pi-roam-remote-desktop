@@ -8,9 +8,10 @@ export const messages = remoteDesktopPlugin.messages({
 		view: "Screen",
 		tickWatch: "Watch",
 		tickControl: "Control",
-		makeHint: "On the machine to show, run `pi-roam-remote-desktop pair` and paste the code it prints.",
+		makeHint:
+			"On the Mac to show, run `npx pi-roam-remote-desktop setup` (later: `pi-roam-remote-desktop pair`) and paste the code it prints.",
 		makeTicket: "Pairing code",
-		makeMissing: "Paste the pairing code from `pi-roam-remote-desktop pair`.",
+		makeMissing: "Paste the pairing code that `pi-roam-remote-desktop setup` (or `pair`) printed on the Mac to show.",
 		makeBad: "That isn't a Pi Roam Remote Desktop pairing code (it starts with remotedesktop1.).",
 		connecting: "Connecting…",
 		connected: "Live",
@@ -26,6 +27,6 @@ export const messages = remoteDesktopPlugin.messages({
 		words: (words: string) => `Paired with the words ${words}`,
 		noModes: "The host serves nothing right now: run `pi-roam-remote-desktop doctor` on it.",
 		sidecarDown:
-			"The Pi Roam Remote Desktop client isn't running beside Pi Roam: run `pi-roam-remote-desktop client`.",
+			"Pi Roam Remote Desktop's iroh helper isn't running. Reload the plugin (or restart Pi Roam) to start it again.",
 	},
 });

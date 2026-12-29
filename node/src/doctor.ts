@@ -8,9 +8,10 @@ import { whoami } from "./local.ts";
 
 export async function doctor(): Promise<number> {
 	let failures = 0;
-	const line = (ok: boolean | "warn", label: string, detail: string) => {
+	const line = (ok: boolean | "warn" | "note", label: string, detail: string) => {
 		if (ok === false) failures++;
-		console.log(`${ok === true ? "✓" : ok === "warn" ? "!" : "✗"} ${label.padEnd(16)} ${detail}`);
+		const mark = ok === true ? "✓" : ok === "warn" ? "!" : ok === "note" ? "·" : "✗";
+		console.log(`${mark} ${label.padEnd(16)} ${detail}`);
 	};
 	const major = Number(process.versions.node.split(".")[0]);
 	line(major >= 26, "node", `${process.version}${major >= 26 ? "" : " (needs Node 26 or newer: https://nodejs.org)"}`);
@@ -18,8 +19,7 @@ export async function doctor(): Promise<number> {
 	line(true, "config", hostConfigPath());
 	for (const backend of backendsOf(config)) {
 		const check = await backend.check();
-		const fix =
-			"turn on System Settings → General → Sharing → Screen Sharing (and set a VNC password), or run --fake-vnc";
+		const fix = "run `pi-roam-remote-desktop setup` (it opens System Settings → General → Sharing → Screen Sharing)";
 		line(check.ok ? true : "warn", "vnc", check.ok ? check.detail : `${check.detail}\n${" ".repeat(19)}fix: ${fix}`);
 	}
 	if (process.platform === "darwin") {
@@ -44,8 +44,9 @@ export async function doctor(): Promise<number> {
 	try {
 		const id = await whoami(clientSocketPath());
 		line(true, "client", `running, endpoint ${id.slice(0, 10)}`);
-	} catch (error) {
-		line("warn", "client", `${(error as Error).message} (only needed beside Pi Roam)`);
+	} catch {
+		// Not a problem on a host: the helper belongs beside Pi Roam, whose plugin starts it itself.
+		line("note", "client", "not running here (Pi Roam's plugin starts it where Pi Roam runs; a host needs none)");
 	}
 	const probe = await Endpoint.bind({}, RelayMode.defaultMode());
 	const online = await Promise.race([

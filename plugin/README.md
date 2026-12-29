@@ -28,5 +28,5 @@ so no input message reaches the server.
 ## Architecture
 
 The page's socket goes to this plugin's route (`/x/pi-roam-remote-desktop/live/<thing>/<nonce>`, a single-use address signed
-in as the calling person), which bridges to the client sidecar (`pi-roam-remote-desktop client`, a Unix socket beside Pi Roam)
-holding this Roam's iroh identity. See the repository's README for setup.
+in as the calling person), which bridges to the iroh helper holding this Roam's iroh identity. The plugin starts that helper inside Pi Roam's
+server (`helper.ts`; iroh is a `chord.external` package), and reaches it over a Unix socket. See the repository's README for setup.

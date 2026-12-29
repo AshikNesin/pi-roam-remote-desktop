@@ -1,3 +1,24 @@
+## [0.3.0] - 2026-12-30
+
+Setup is two steps now: one command on the Mac, one plugin in Pi Roam.
+
+### Added
+
+- `pi-roam-remote-desktop setup` (or `npx pi-roam-remote-desktop setup`) sets up the host in one go. It checks Screen
+  Sharing, opening its settings and waiting when it's off; runs the host at login; and opens a pairing.
+- The plugin starts its iroh helper itself, inside Pi Roam's server. Nothing is installed or started beside Pi Roam
+  any more, on macOS or Linux: no Node, no npm package, no `service install client`.
+- The pairing code is copied to the clipboard when it's printed in a Mac's terminal.
+
+### Changed
+
+- A service installed through `npx` installs the package globally first, so it doesn't run from npm's cache.
+- `doctor` no longer warns on a host that the client isn't running, and points to `setup` when Screen Sharing is off.
+
+### Fixed
+
+- The plugin's "helper isn't running" case was never recognised (it looked for the wrong error code).
+
 ## [0.2.1] - 2026-12-29
 
 ### Changed

@@ -14,69 +14,50 @@ See and control your Mac mini (or any machine) from [Pi Roam](https://pi.dev/roa
 
 ## Quick start
 
-You need:
+Two steps: one command on the Mac you want to see, one plugin in Pi Roam.
 
-- [Pi Roam](https://pi.dev/roam) on the machine you'll view from.
-- [Node](https://nodejs.org) 26 (the current LTS) on both machines, for example `brew install node` or `nvm install 26`.
-- On the machine you want to see (the host), macOS with Screen Sharing.
-
-### 1. Install, on both machines
+### 1. On the Mac you want to see
 
 ```sh
-npm install -g pi-roam-remote-desktop
+npx pi-roam-remote-desktop setup
 ```
 
-### 2. Set up the host (the Mac you want to see)
+That one command:
 
-1. Turn on **System Settings → General → Sharing → Screen Sharing**. To give some Roams watch-only access, open its ⓘ
-   and turn on *VNC viewers may control screen with password*.
-2. Check that everything's ready:
+- checks Screen Sharing, and opens its settings and waits if it's off;
+- runs the host now and at every login;
+- prints a pairing code (and copies it), valid once, for 5 minutes.
 
-   ```sh
-   pi-roam-remote-desktop doctor
-   ```
+It needs [Node](https://nodejs.org) 26 (the current LTS): `brew install node` or `nvm install 26`.
 
-3. Start the host at login, then open a pairing:
+### 2. In Pi Roam
 
-   ```sh
-   pi-roam-remote-desktop service install host
-   pi-roam-remote-desktop pair
-   ```
+1. Open **Plugins → Add plugin** and enter `npm:pi-roam-remote-desktop`. Or, in a terminal:
+   `pi-roam plugin install npm:pi-roam-remote-desktop`.
+2. Choose **More to make (+) → New thing… → Screen** and paste the code.
 
-   `pair` prints a single-use code, valid for 5 minutes.
-
-### 3. Set up the client (the machine running Pi Roam)
-
-```sh
-pi-roam-remote-desktop service install client
-pi-roam plugin install npm:pi-roam-remote-desktop
-```
-
-The client is a small helper that holds this machine's iroh key. Pi Roam talks to it over a local socket.
-
-### 4. Pair
-
-In Pi Roam, choose **More to make (+) → New thing… → Screen** and paste the code.
+There's nothing else to install or start beside Pi Roam, on macOS or Linux: the plugin brings iroh with it.
 
 ![Pasting the pairing code into a new Screen](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/pair.png)
 
-The host asks you to confirm, and both sides show the same four words. Check that they match, and the screen opens
+The terminal on the Mac asks you to confirm, and both sides show the same four words. Check that they match, and the screen opens
 live. The badge shows whether the path is **Direct** or **Relayed**, and its round-trip time. **Take control** to
 drive it (this needs Editor access):
 
 ![Controlling the Mac from Pi Roam](https://raw.githubusercontent.com/AshikNesin/pi-roam-remote-desktop/main/docs/screenshots/live-controlling.png)
 
-> **Try it without a Mac.** `pi-roam-remote-desktop host --fake-vnc --pair` serves a moving test pattern instead of a
+> **Try it without Screen Sharing.** `npx pi-roam-remote-desktop host --fake-vnc --pair` serves a moving test pattern instead of a
 > real screen, which is what the screenshots above show.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `setup [--no-pair] [--fake-vnc]` | Set up the host in one go: Screen Sharing, the service, a pairing |
 | `host [--pair] [--fake-vnc] [--no-relay]` | Run the host in a terminal |
 | `pair [--ttl 5m]` | Open a pairing on the running host |
 | `list` / `revoke <id>` | List the paired Roams, or cut one off immediately |
-| `client [--no-relay]` | Run the helper beside Pi Roam in a terminal |
+| `client [--no-relay]` | Run the iroh helper on its own (not needed: the plugin starts one inside Pi Roam) |
 | `service install\|uninstall host\|client` | Run the host or the client at login (launchd) |
 | `doctor` | Show what works, what doesn't, and how to fix it |
 
@@ -114,8 +95,10 @@ node node/bin/pi-roam-remote-desktop.js --help   # the CLI from source (npm's bu
 | `node/src/fake-vnc.ts` | A fake VNC server (a moving test pattern) for tests and demos |
 | `plugin/` | The Pi Roam plugin: the Screen kind, the live socket route, the noVNC page, the `capture` tool |
 
-Pi Roam bundles plugins with esbuild, so a plugin can't load iroh's native add-on. That's why iroh lives in the client
-helper, and the plugin reaches it over a Unix socket.
+Pi Roam bundles a plugin's dependencies, and iroh is a native add-on that can't be bundled. So `package.json` lists it
+under `chord.external`, and the plugin's server loads it from `node_modules` and runs the iroh helper in-process
+(`plugin/helper.ts`). The plugin still reaches the helper over a Unix socket, so `pi-roam-remote-desktop client` can
+stand in for it.
 
 ## Known limits
 
@@ -128,11 +111,13 @@ helper, and the plugin reaches it over a Unix socket.
 
 ## Update
 
+On the Mac you see (this restarts the host on the new version):
+
 ```sh
-npm install -g pi-roam-remote-desktop@latest
-pi-roam-remote-desktop service install host     # or client: restarts the service on the new version
-pi-roam plugin update npm:pi-roam-remote-desktop
+npx pi-roam-remote-desktop@latest setup --no-pair
 ```
+
+In Pi Roam: **Plugins → Update**, or `pi-roam plugin update npm:pi-roam-remote-desktop`.
 
 ## License
 

@@ -1,6 +1,6 @@
-// The client: the sidecar beside a Pi. Pi Roam bundles a plugin's npm dependencies, and iroh's Node binding is a
-// native module that can't be bundled, so the plugin's server facet talks to this process over a Unix socket and this
-// process owns the iroh endpoint (one identity per Pi machine, kept like the host's).
+// The client: the iroh helper of a Pi, which owns its iroh endpoint (one identity per Pi machine, kept like the
+// host's). The plugin starts it inside Pi Roam's server (plugin/helper.ts) and talks to it over a Unix socket;
+// `pi-roam-remote-desktop client` runs the same thing as a process of its own.
 //
 // The local socket speaks the same frames as a QUIC stream: one connection per request, the first frame a JSON
 // `LocalRequest`, the answer a JSON `LocalReply`; an `open` then carries the channel's frames both ways untouched

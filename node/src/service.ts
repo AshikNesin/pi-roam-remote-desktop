@@ -3,9 +3,12 @@
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { configDir, ensureConfigDir } from "./config.ts";
 import { run } from "./exec.ts";
+import { VERSION } from "./version.ts";
+
+export type ServiceRole = "host" | "client";
 
 export async function service(args: string[]): Promise<number> {
 	const [action, role, ...flags] = args;
@@ -17,6 +20,21 @@ export async function service(args: string[]): Promise<number> {
 		console.error("service: launchd is macOS only; on Linux run it under systemd --user (see README)");
 		return 1;
 	}
+	if (action === "install") {
+		const { label, logs } = await installService(role, flags);
+		console.log(`✓ ${label} runs at login; log: ${logs}`);
+		if (role === "host") console.log("  pair a Roam: pi-roam-remote-desktop pair");
+		return 0;
+	}
+	const { label, plist, uid } = await removeOldLabel(role);
+	await run("launchctl", ["bootout", `gui/${uid}/${label}`]).catch(() => {});
+	await rm(plist, { force: true });
+	console.log(`✓ removed ${label}`);
+	return 0;
+}
+
+/** The role's launchd names, after the service of the old label (up to 0.2.0) is gone. */
+async function removeOldLabel(role: ServiceRole): Promise<{ label: string; plist: string; uid: string }> {
 	const label = `io.nesin.pi-roam-remote-desktop.${role}`;
 	const agents = join(homedir(), "Library", "LaunchAgents");
 	const plist = join(agents, `${label}.plist`);
@@ -33,14 +51,16 @@ export async function service(args: string[]): Promise<number> {
 		if (gone) break;
 		await new Promise((done) => setTimeout(done, 250));
 	}
-	if (action === "uninstall") {
-		await run("launchctl", ["bootout", `gui/${uid}/${label}`]).catch(() => {});
-		await rm(plist, { force: true });
-		console.log(`✓ removed ${label}`);
-		return 0;
-	}
-	// The command that was run: npm's bin link when installed (it survives upgrades), the source file in a checkout.
-	const bin = resolve(process.argv[1] ?? "");
+	return { label, plist, uid };
+}
+
+/** Writes the role's launchd agent and (re)starts it: it runs now and at every login. */
+export async function installService(
+	role: ServiceRole,
+	flags: readonly string[] = [],
+): Promise<{ label: string; logs: string }> {
+	const { label, plist, uid } = await removeOldLabel(role);
+	const bin = await lastingBin();
 	const logs = join(configDir(), `${role}.log`);
 	const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -70,9 +90,28 @@ export async function service(args: string[]): Promise<number> {
 			await new Promise((resolve) => setTimeout(resolve, 500));
 		}
 	}
-	console.log(`✓ ${label} runs at login; log: ${logs}`);
-	if (role === "host") console.log("  pair a Roam: pi-roam-remote-desktop pair");
-	return 0;
+	return { label, logs };
+}
+
+/**
+ * The command a service runs: the one that was run (npm's bin link when installed, which survives upgrades; the
+ * source file in a checkout). Run through `npx` it's in npm's cache, which npm may clear: the package is installed
+ * for good first, and that copy is the one the service runs.
+ */
+export async function lastingBin(ran: string = process.argv[1] ?? ""): Promise<string> {
+	const bin = resolve(ran);
+	if (!bin.includes(`${sep}_npx${sep}`)) return bin;
+	const spec = process.env.PI_ROAM_REMOTE_DESKTOP_PACKAGE ?? `pi-roam-remote-desktop@${VERSION}`;
+	console.log(`  installing ${spec} (npm install -g), so the service outlives npx's cache…`);
+	try {
+		await run("npm", ["install", "-g", spec], { timeoutMs: 300_000 });
+		return join((await run("npm", ["prefix", "-g"])).trim(), "bin", "pi-roam-remote-desktop");
+	} catch (error) {
+		throw new Error(
+			`npm couldn't install it: ${(error as Error).message.trim().split("\n").at(-1)}\n` +
+				"install it yourself, then run setup again: npm install -g pi-roam-remote-desktop && pi-roam-remote-desktop setup",
+		);
+	}
 }
 
 function xmlEscape(text: string): string {
