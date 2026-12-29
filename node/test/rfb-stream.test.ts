@@ -33,21 +33,33 @@ function pair(watch: boolean) {
 }
 
 describe("RFB stream: watching", () => {
-	it("offers a watcher only the VNC password, not Apple's logins", () => {
+	it("offers a watcher only the logins it can follow: a Mac account and the VNC password", () => {
 		const { fromServer } = pair(true);
 		const step = fromServer(bytes(MAC_VERSION, MAC_TYPES));
 		assert.equal(step.kind, "ok");
-		assert.deepEqual([...step.pass], [...bytes(MAC_VERSION, [1, 2])]);
+		assert.deepEqual([...step.pass], [...bytes(MAC_VERSION, [2, 30, 2])]);
+	});
+
+	it("follows a watcher through Apple's login, dropping input", () => {
+		const { fromServer, client, counts } = pair(true);
+		fromServer(bytes(MAC_VERSION, MAC_TYPES));
+		assert.equal(client.push(bytes(enc("RFB 003.008\n"), [30])).kind, "ok");
+		fromServer(bytes(be16(2), be16(8), new Array(16).fill(5)));
+		assert.equal(client.push(bytes(new Array(136).fill(3), [1])).kind, "ok");
+		fromServer(bytes(be32(0), serverInit(64, 64)));
+		const step = client.push(bytes(keyEvent, updateRequest, [5, 0, 0, 1, 0, 1]));
+		assert.deepEqual([...step.pass], updateRequest);
+		assert.deepEqual(counts(), { updates: 0, requests: 1 });
 	});
 
 	it("refuses with the reason when nothing can be watched", () => {
 		const { fromServer } = pair(true);
-		const step = fromServer(bytes(MAC_VERSION, [2, 30, 33]));
+		const step = fromServer(bytes(MAC_VERSION, [2, 33, 36]));
 		assert.equal(step.kind, "refuse");
 		// No types (count 0), then the reason, so the page says why.
 		assert.equal(step.pass[12], 0);
 		const reason = new TextDecoder().decode(step.pass.subarray(17));
-		assert.match(reason, /VNC viewers may control screen with password/);
+		assert.match(reason, /take control instead/);
 	});
 
 	it("follows the VNC password login to the screen, dropping input", () => {

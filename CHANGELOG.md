@@ -2,11 +2,13 @@
 
 ### Fixed
 
-- Watching a Mac showed nothing: macOS offers Apple's logins first, noVNC took one, and the host (which can't follow
-  it for a watcher) dropped the connection. The host now offers watchers only the VNC password login, and says how to
-  turn it on when the Mac offers none.
+- Watching a Mac showed nothing: macOS offers Apple's logins first, noVNC took one, and the host (which couldn't
+  follow it for a watcher) dropped the connection. The host now follows Apple's account login too, and offers watchers
+  only the logins it follows (a Mac account, the VNC password, None), still dropping all their input.
 - No pointer over the screen: macOS never sends its cursor, so the page now draws an arrow while the server sends none.
 - The login form stayed up after the connection dropped, and didn't say which password it wanted.
+- `service install` over a running service could fail (`launchctl exited 5`) and leave it stopped: it now waits for
+  the old one to go.
 
 ### Changed
 

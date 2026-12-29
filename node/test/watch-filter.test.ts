@@ -46,7 +46,7 @@ describe("WatchFilter", () => {
 
 	it("refuses what it can't follow", () => {
 		assert.equal(new WatchFilter().push(enc("RFB 003.003\n")).kind, "refuse");
-		assert.equal(new WatchFilter().push(bytes(enc("RFB 003.008\n"), [30])).kind, "refuse");
+		assert.equal(new WatchFilter().push(bytes(enc("RFB 003.008\n"), [35])).kind, "refuse");
 		assert.equal(new WatchFilter().push(bytes(handshake, [99])).kind, "refuse");
 	});
 });

@@ -3,7 +3,7 @@
 // binary frames, so noVNC in the page speaks RFB end to end. Both directions are followed (rfb-stream.ts):
 //
 // - A `watch` grant is enforced here: the server's login list is cut to what the host can follow (None, the VNC
-//   password) and every input message (key, pointer, clipboard, QEMU key) is dropped.
+//   password, a Mac account) and every input message (key, pointer, clipboard, QEMU key) is dropped.
 // - Updates are paced from here: the host keeps a request waiting at the server, so changes stream to the page
 //   without a round trip to the page for each one.
 

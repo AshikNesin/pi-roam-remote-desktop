@@ -494,7 +494,16 @@ async function service(args: string[]): Promise<number> {
 	await ensureConfigDir();
 	await writeFile(plist, xml);
 	await run("launchctl", ["bootout", `gui/${uid}/${label}`]).catch(() => {});
-	await run("launchctl", ["bootstrap", `gui/${uid}`, plist]);
+	// bootout returns before the old job is gone; bootstrap fails (5, I/O error) until it is: try again for a while.
+	for (let attempt = 1; ; attempt++) {
+		try {
+			await run("launchctl", ["bootstrap", `gui/${uid}`, plist]);
+			break;
+		} catch (error) {
+			if (attempt >= 10) throw error;
+			await new Promise((resolve) => setTimeout(resolve, 500));
+		}
+	}
 	console.log(`✓ ${label} runs at login; log: ${logs}`);
 	if (role === "host") console.log("  pair a Roam: pi-roam-remote-desktop pair");
 	return 0;

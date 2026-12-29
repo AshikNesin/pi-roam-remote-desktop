@@ -1,7 +1,8 @@
 // Follows an RFB (VNC) connection in both directions without changing it, except where the host must:
 //
-// - for a watcher, the server's list of security types is cut to the ones the host can follow (None and the VNC
-//   password; macOS also offers Apple's logins, which noVNC would pick), and every input message is dropped;
+// - for a watcher, the server's list of security types is cut to the ones the host can follow (None, the VNC
+//   password, Apple's account login; macOS also offers newer Apple logins this doesn't know), and every input message
+//   is dropped;
 // - the host learns where each framebuffer update from the server ends and where each request from the viewer is, so
 //   it can keep a request waiting at the server (see `UpdatePacer`): updates then stream as the screen changes instead
 //   of one per round trip to the page.
@@ -178,8 +179,8 @@ const u32 = (b: Uint8Array, at: number) =>
 	((b[at]! << 24) >>> 0) + ((b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!);
 const i32 = (b: Uint8Array, at: number) => u32(b, at) | 0;
 
-/** Security types the host can follow for a watcher: None and the VNC password. */
-const WATCHABLE = new Set([1, 2]);
+/** Security types the host can follow for a watcher: None, the VNC password and Apple's account login (30). */
+const WATCHABLE = new Set([1, 2, 30]);
 
 /** What the server sends. */
 export function* serverSide(s: RfbSession): Parser {
@@ -210,8 +211,8 @@ export function* serverSide(s: RfbSession): Parser {
 			const kept = offered.filter((t) => WATCHABLE.has(t));
 			if (kept.length === 0) {
 				const reason =
-					"Watching needs a VNC password login: on the Mac, turn on Screen Sharing's " +
-					'"VNC viewers may control screen with password", or take control instead.';
+					"This VNC server offers no login the host can watch through (None, a VNC password, or a Mac " +
+					"account): take control instead.";
 				// No types and the reason, as a refusing server answers.
 				yield { replace: failure(reason) };
 				yield { refuse: reason };
