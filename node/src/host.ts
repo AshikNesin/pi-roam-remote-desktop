@@ -313,6 +313,16 @@ export class Host {
 		}
 	}
 
+	/** Tries a screenshot as an agent's `capture` would; answers why it can't, or undefined when it can. */
+	async screenshotProblem(): Promise<string | undefined> {
+		try {
+			const shot = await this.#screenshot(64, "jpeg");
+			return shot.bytes.byteLength > 0 ? undefined : "the screenshot came back empty";
+		} catch (error) {
+			return (error as Error).message;
+		}
+	}
+
 	async #screenshot(width?: number, format?: "png" | "jpeg"): Promise<{ bytes: Uint8Array; mime: string }> {
 		const max = Math.max(64, Math.min(4096, Math.trunc(width ?? DEFAULT_SHOT_WIDTH)));
 		if (this.#options.screenshot !== undefined) return this.#options.screenshot(format ?? "png", max);

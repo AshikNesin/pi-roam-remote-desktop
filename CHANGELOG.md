@@ -1,5 +1,10 @@
 ## [0.2.0] - 2026-12-29
 
+### Fixed
+
+- `doctor` warned about Screen Recording on every Mac without checking. It now asks the running host to take a
+  screenshot and reports what happened.
+
 ### Removed
 
 - The Tailscale transport: the host's fixed UDP port 47100 and tailnet addresses, `--no-tailscale`,

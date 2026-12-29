@@ -28,7 +28,7 @@ import {
 	readHostConfig,
 	writeHostConfig,
 } from "./config.ts";
-import { connectControl, type PairAsk, serveControl } from "./control.ts";
+import { connectControl, hostScreenshotProblem, type PairAsk, serveControl } from "./control.ts";
 import { startFakeVnc } from "./fake-vnc.ts";
 import { Host, type HostEvent } from "./host.ts";
 import { loadOrCreateKey } from "./identity.ts";
@@ -226,6 +226,7 @@ async function host(args: string[]): Promise<number> {
 	});
 	const control = await serveControl({
 		openPairing: (ttl) => h.openPairing(ttl),
+		screenshotProblem: () => h.screenshotProblem(),
 		attachConfirm: (ask, done) => {
 			attached = { ask, done };
 			return () => {
@@ -385,11 +386,23 @@ async function doctor(): Promise<number> {
 		line(check.ok ? true : "warn", "vnc", check.ok ? check.detail : `${check.detail}\n${" ".repeat(19)}fix: ${fix}`);
 	}
 	if (process.platform === "darwin") {
-		line(
-			"warn",
-			"permissions",
-			"agent screenshots need Screen Recording for the host's terminal or launchd job (System Settings → Privacy & Security)",
-		);
+		// The running host takes the screenshot: Screen Recording is granted to the program that runs it (its terminal,
+		// or Node for a launchd service), which needn't be this terminal.
+		const problem = await hostScreenshotProblem();
+		const fix =
+			"allow Screen Recording for the program that runs the host (System Settings → Privacy & Security → " +
+			"Screen & System Audio Recording), then restart the host";
+		if (problem === "no host")
+			line("warn", "screenshots", "not checked: no host is running here (start it, then run doctor again)");
+		else if (problem === undefined)
+			line(true, "screenshots", "the running host can take them (agents' capture works)");
+		else if (problem.startsWith("the host didn't answer"))
+			line(
+				"warn",
+				"screenshots",
+				"not checked: the running host is an older version (restart it, then run doctor again)",
+			);
+		else line("warn", "screenshots", `${problem}\n${" ".repeat(19)}fix: ${fix}`);
 	}
 	try {
 		const id = await whoami(clientSocketPath());
