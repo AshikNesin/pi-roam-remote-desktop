@@ -25,6 +25,7 @@ npx pi-roam-remote-desktop setup
 That one command:
 
 - checks Screen Sharing, and opens its settings and waits if it's off;
+- offers to save this Mac's login, so Screens open without typing it (press Enter to skip);
 - runs the host now and at every login;
 - prints a pairing code (and copies it), valid once, for 5 minutes.
 
@@ -49,6 +50,19 @@ drive it (this needs Editor access):
 > **Try it without Screen Sharing.** `npx pi-roam-remote-desktop host --fake-vnc --pair` serves a moving test pattern instead of a
 > real screen, which is what the screenshots above show.
 
+## Opening a Screen without a password
+
+macOS Screen Sharing asks every viewer for a Mac account. Save that login once on the Mac (setup offers to, or run
+`pi-roam-remote-desktop login`), and the host signs in itself: a paired Roam opens the Screen with nothing to type.
+
+- The login is checked, then kept in the Mac's Keychain. It's used on the Mac only, on loopback, and is never sent
+  to Pi Roam or the browser.
+- Pairing is then the only gate: whoever may open the Screen in Pi Roam needs no password. Viewers still only
+  watch, and the Mac shows a notification whenever someone opens its screen.
+- A locked Mac stays locked: you unlock it in the Screen as you would at its keyboard.
+- If the saved login stops working (a changed password), the page asks for one again, and `doctor` says so.
+- Undo it with `pi-roam-remote-desktop login --forget`. Cut one Roam off with `revoke`.
+
 ## Commands
 
 | Command | What it does |
@@ -56,6 +70,7 @@ drive it (this needs Editor access):
 | `setup [--no-pair] [--fake-vnc]` | Set up the host in one go: Screen Sharing, the service, a pairing |
 | `host [--pair] [--fake-vnc] [--no-relay]` | Run the host in a terminal |
 | `pair [--ttl 5m]` | Open a pairing on the running host |
+| `login [--forget] [--status]` | Save (or forget) this Mac's login, so Screens open without typing it |
 | `list` / `revoke <id>` | List the paired Roams, or cut one off immediately |
 | `client [--no-relay]` | Run the iroh helper on its own (not needed: the plugin starts one inside Pi Roam) |
 | `service install\|uninstall host\|client` | Run the host or the client at login (launchd) |
@@ -70,8 +85,8 @@ drive it (this needs Editor access):
   confirms, and the four words let both sides check that nobody was in the middle.
 - **Watch means watch.** The host reads a viewer's VNC stream and drops every input message. It refuses viewers whose
   login it can't follow, rather than let their input through.
-- **VNC stays on loopback.** The host only connects to `127.0.0.1`. You type the VNC password in the page; it's never
-  stored, and it travels inside the iroh connection.
+- **VNC stays on loopback.** The host only connects to `127.0.0.1`. A login typed in the page is never stored, and
+  travels inside the iroh connection. A login saved with `login` stays in the Mac's Keychain and never travels.
 - **Live sockets** need a single-use sign-in token and a nonce that expires after a minute.
 - **Revoking is immediate:** `pi-roam-remote-desktop revoke <id>`, or delete the Screen.
 

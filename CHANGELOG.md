@@ -1,3 +1,13 @@
+## [0.4.0] - 2026-12-30
+
+### Added
+
+- `pi-roam-remote-desktop login` saves this Mac's Screen Sharing login in its Keychain, after checking it. The host
+  then signs in to Screen Sharing itself, and a paired Roam opens the Screen without typing anything. `setup` offers
+  it; `login --forget` undoes it; `doctor` shows whether the saved login still works. The login never leaves the Mac.
+  A saved login the server refuses falls back to asking in the page.
+- The Mac shows a notification when someone opens its screen (at most one a minute per viewer).
+
 ## [0.3.0] - 2026-12-30
 
 Setup is two steps now: one command on the Mac, one plugin in Pi Roam.

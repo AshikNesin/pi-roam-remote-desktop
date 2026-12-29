@@ -5,6 +5,7 @@ import { backendsOf } from "./backends/rfb.ts";
 import { clientSocketPath, hostConfigPath, readHostConfig } from "./config.ts";
 import { hostScreenshotProblem } from "./control.ts";
 import { whoami } from "./local.ts";
+import { checkSavedLogin } from "./login.ts";
 
 export async function doctor(): Promise<number> {
 	let failures = 0;
@@ -22,6 +23,12 @@ export async function doctor(): Promise<number> {
 		const fix = "run `pi-roam-remote-desktop setup` (it opens System Settings → General → Sharing → Screen Sharing)";
 		line(check.ok ? true : "warn", "vnc", check.ok ? check.detail : `${check.detail}\n${" ".repeat(19)}fix: ${fix}`);
 	}
+	const saved = await checkSavedLogin();
+	line(
+		saved.state === "ok" ? true : saved.state === "refused" ? false : saved.state === "none" ? "note" : "warn",
+		"sign-in",
+		saved.detail,
+	);
 	if (process.platform === "darwin") {
 		// The running host takes the screenshot: Screen Recording is granted to the program that runs it (its terminal,
 		// or Node for a launchd service), which needn't be this terminal.

@@ -1,11 +1,13 @@
 // `pi-roam-remote-desktop setup`: everything the machine to show needs, in one command. It checks Screen Sharing
-// (opening its settings when it's off, and waiting), runs the host at login, and opens a pairing.
+// (opening its settings when it's off, and waiting), offers to save this Mac's login so Screens open without typing
+// it, runs the host at login, and opens a pairing.
 
 import { parseArgs } from "node:util";
 import { backendsOf } from "./backends/rfb.ts";
 import { readHostConfig } from "./config.ts";
 import { connectControl } from "./control.ts";
 import { run } from "./exec.ts";
+import { askAndSaveLogin, checkSavedLogin, LOGIN_NOTE } from "./login.ts";
 import { installService } from "./service.ts";
 import { VERSION } from "./version.ts";
 
@@ -35,12 +37,16 @@ export async function setup(args: string[], pair: (args: string[]) => Promise<nu
 	}
 	console.log(`Pi Roam Remote Desktop ${VERSION}: setting up this Mac as a host\n`);
 
-	console.log("1/3  Screen Sharing");
+	console.log("1/4  Screen Sharing");
 	if (values["fake-vnc"])
 		console.log("     skipped: showing a test pattern instead of this Mac's screen (--fake-vnc)");
 	else if (!(await screenSharing())) return 1;
 
-	console.log("2/3  Host service");
+	console.log("2/4  Sign-in");
+	if (values["fake-vnc"]) console.log("     skipped: the test pattern needs none");
+	else await signInStep();
+
+	console.log("3/4  Host service");
 	try {
 		const { label, logs } = await installService("host", values["fake-vnc"] ? ["--fake-vnc"] : []);
 		if (!(await hostAnswers())) {
@@ -53,7 +59,7 @@ export async function setup(args: string[], pair: (args: string[]) => Promise<nu
 		return 1;
 	}
 
-	console.log("3/3  Pair with Pi Roam");
+	console.log("4/4  Pair with Pi Roam");
 	if (values["no-pair"]) {
 		console.log("     skipped (--no-pair). When you're ready: pi-roam-remote-desktop pair");
 		return 0;
@@ -89,6 +95,24 @@ async function screenSharing(): Promise<boolean> {
 	}
 	console.log(`     ✓ on (${check.detail})`);
 	return true;
+}
+
+/** Keeps a saved login that works; otherwise asks for one, where there's a person to ask. */
+async function signInStep(): Promise<void> {
+	const saved = await checkSavedLogin();
+	if (saved.state === "ok") {
+		console.log(`     ✓ ${saved.detail} (Screens open without a password)`);
+		return;
+	}
+	if (saved.state !== "none") console.log(`     ! ${saved.detail}`);
+	if (!process.stdin.isTTY) {
+		console.log("     not asked here (no terminal). Later: pi-roam-remote-desktop login");
+		return;
+	}
+	console.log(
+		`     Save this Mac's login, and Screens open without typing it each time.\n     ${LOGIN_NOTE.replaceAll("\n", "\n     ")}`,
+	);
+	await askAndSaveLogin(undefined, "     ");
 }
 
 /** Whether the host's control socket answers within a while of its start. */

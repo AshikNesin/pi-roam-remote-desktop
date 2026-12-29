@@ -3,6 +3,7 @@
 //   pi-roam-remote-desktop setup                  the host in one go: Screen Sharing, the service, a pairing
 //   pi-roam-remote-desktop host [--pair] [--yes] [--fake-vnc] [--vnc-port N] [--no-relay]
 //   pi-roam-remote-desktop pair [--yes] [--ttl 5m]        open a pairing on the running host and confirm it here
+//   pi-roam-remote-desktop login [--forget|--status]    save this Mac's login, so Screens open without typing it
 //   pi-roam-remote-desktop list | revoke <id>     the Roams paired with this host
 //   pi-roam-remote-desktop client [--no-relay]    the iroh helper on its own (Pi Roam's plugin starts one itself)
 //   pi-roam-remote-desktop doctor                 what works, what doesn't, and the fix
@@ -22,6 +23,7 @@ import { run } from "./exec.ts";
 import { startFakeVnc } from "./fake-vnc.ts";
 import { Host, type HostEvent } from "./host.ts";
 import { loadOrCreateKey } from "./identity.ts";
+import { login } from "./login.ts";
 import { service } from "./service.ts";
 import { setup } from "./setup.ts";
 import { VERSION } from "./version.ts";
@@ -34,6 +36,8 @@ On the machine to show (the host):
   pi-roam-remote-desktop host [--pair] [--yes]     run the host; --pair opens a pairing at start
         [--vnc-port 5900] [--fake-vnc] [--no-relay]
   pi-roam-remote-desktop pair [--yes] [--ttl 5m]           open a pairing on the running host, confirm it here
+  pi-roam-remote-desktop login [--forget] [--status]   save this Mac's login in its Keychain: the host signs in
+                                                   itself, and Screens open without typing it
   pi-roam-remote-desktop list                      the Roams paired with this host
   pi-roam-remote-desktop revoke <id-prefix>        unpair one (its connections close at once)
 
@@ -55,6 +59,8 @@ export async function main(argv: string[]): Promise<number> {
 			return host(rest);
 		case "pair":
 			return pairCommand(rest);
+		case "login":
+			return login(rest);
 		case "list":
 			return list();
 		case "revoke":
@@ -125,6 +131,7 @@ function logEvent(event: HostEvent): void {
 			console.log(`${at}  ${event.label} disconnected`);
 			break;
 		case "channel":
+			if (event.open) announce(`${event.viewer} via ${event.label}`, event.grant);
 			console.log(
 				`${at}  ${event.viewer} via ${event.label}: ${event.open ? "opened" : "closed"} ${event.channel} (${event.grant})`,
 			);
@@ -145,6 +152,20 @@ function logEvent(event: HostEvent): void {
 			console.error(`${at}  ${event.message}`);
 			break;
 	}
+}
+
+/** When each viewer was last announced, so a reconnecting page doesn't fill the screen with notes. */
+const announced = new Map<string, number>();
+
+/** Tells whoever is at this Mac that someone opened its screen: a notification, at most one a minute per viewer. */
+function announce(who: string, grant: string): void {
+	if (process.platform !== "darwin") return;
+	const key = `${who} ${grant}`;
+	if (Date.now() - (announced.get(key) ?? 0) < 60_000) return;
+	announced.set(key, Date.now());
+	const text = `${who} ${grant === "control" ? "is controlling" : "is watching"} this Mac's screen`;
+	const script = `display notification ${JSON.stringify(text)} with title "Pi Roam Remote Desktop"`;
+	void run("osascript", ["-e", script], { timeoutMs: 5000 }).catch(() => {});
 }
 
 /** Said when a flag of the Tailscale transport (removed in 0.2.0) is passed, so a service installed with one still starts. */
@@ -186,7 +207,9 @@ async function host(args: string[]): Promise<number> {
 	const h = await Host.start({
 		secretKey: key,
 		config,
-		backends: backendsOf(config),
+		backends: backendsOf(config, (message) =>
+			console.error(`${new Date().toLocaleTimeString()}  ${message}; asking the viewer for a login instead`),
+		),
 		relay: values["no-relay"] ? "disabled" : "default",
 		onEvent: (event) => {
 			logEvent(event);

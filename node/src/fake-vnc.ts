@@ -1,8 +1,11 @@
-// A fake VNC server for tests, demos and plugin development without a real screen: RFB 3.8, security None, a
+// A fake VNC server for tests, demos and plugin development without a real screen: RFB 3.8, security None (or, given
+// a login, Apple's account login as macOS Screen Sharing does it), a
 // 640x400 framebuffer with a moving test pattern, raw encoding only (every viewer supports it). It honours the
 // viewer's pixel format and records the input it receives, so tests can check that a watcher's input never arrives.
 
+import { createDecipheriv, createHash, getDiffieHellman } from "node:crypto";
 import { createServer, type Server, type Socket } from "node:net";
+import { leftPad, type ScreenLogin } from "./backends/rfb-login.ts";
 
 export type FakeVncEvents = { keys: number; pointers: number; cutTexts: number };
 
@@ -38,13 +41,18 @@ const DEFAULT_FORMAT: PixelFormat = {
 	blueShift: 0,
 };
 
-export async function startFakeVnc(port = 0, host = "127.0.0.1"): Promise<FakeVnc> {
+export type FakeVncOptions = {
+	/** The one account that may sign in (security type 30); without it, nobody needs to (None). */
+	readonly login?: ScreenLogin;
+};
+
+export async function startFakeVnc(port = 0, host = "127.0.0.1", options: FakeVncOptions = {}): Promise<FakeVnc> {
 	const events: FakeVncEvents = { keys: 0, pointers: 0, cutTexts: 0 };
 	const sockets = new Set<Socket>();
 	const server: Server = createServer((socket) => {
 		sockets.add(socket);
 		socket.on("close", () => sockets.delete(socket));
-		serve(socket, events);
+		serve(socket, events, options);
 	});
 	await new Promise<void>((resolve) => server.listen(port, host, () => resolve()));
 	const address = server.address();
@@ -60,10 +68,12 @@ export async function startFakeVnc(port = 0, host = "127.0.0.1"): Promise<FakeVn
 	};
 }
 
-function serve(socket: Socket, events: FakeVncEvents): void {
+function serve(socket: Socket, events: FakeVncEvents, options: FakeVncOptions): void {
 	socket.setNoDelay(true);
 	let buffer = Buffer.alloc(0);
-	let state: "version" | "security" | "init" | "messages" = "version";
+	let state: "version" | "security" | "apple" | "init" | "messages" = "version";
+	const dh = getDiffieHellman("modp2");
+	const keyLength = dh.getPrime().byteLength;
 	let format = DEFAULT_FORMAT;
 	let frame = 0;
 	let pending: { incremental: boolean } | undefined;
@@ -85,18 +95,49 @@ function serve(socket: Socket, events: FakeVncEvents): void {
 			if (state === "version") {
 				if (buffer.length < 12) return;
 				buffer = buffer.subarray(12);
-				socket.write(Buffer.from([1, 1])); // one security type: None
+				// One security type: None, or Apple's account login.
+				socket.write(Buffer.from([1, options.login === undefined ? 1 : 30]));
 				state = "security";
 				continue;
 			}
 			if (state === "security") {
 				if (buffer.length < 1) return;
-				if (buffer[0] !== 1) {
+				if (buffer[0] !== (options.login === undefined ? 1 : 30)) {
 					socket.destroy();
 					return;
 				}
 				buffer = buffer.subarray(1);
+				if (options.login !== undefined) {
+					// The generator, the key length, the prime and this side's public key.
+					const head = Buffer.alloc(4);
+					head.writeUInt16BE(2, 0);
+					head.writeUInt16BE(keyLength, 2);
+					socket.write(Buffer.concat([head, dh.getPrime(), leftPad(dh.generateKeys(), keyLength)]));
+					state = "apple";
+					continue;
+				}
 				socket.write(Buffer.from([0, 0, 0, 0])); // SecurityResult OK
+				state = "init";
+				continue;
+			}
+			if (state === "apple") {
+				if (buffer.length < 128 + keyLength) return;
+				const key = createHash("md5")
+					.update(leftPad(dh.computeSecret(buffer.subarray(128, 128 + keyLength)), keyLength))
+					.digest();
+				const decipher = createDecipheriv("aes-128-ecb", key, null).setAutoPadding(false);
+				const fields = Buffer.concat([decipher.update(buffer.subarray(0, 128)), decipher.final()]);
+				buffer = buffer.subarray(128 + keyLength);
+				const text = (at: number) => fields.subarray(at, fields.indexOf(0, at)).toString("utf8");
+				if (text(0) !== options.login?.username || text(64) !== options.login.password) {
+					const reason = Buffer.from("Authentication failed");
+					const failed = Buffer.alloc(8);
+					failed.writeUInt32BE(1, 0);
+					failed.writeUInt32BE(reason.byteLength, 4);
+					socket.end(Buffer.concat([failed, reason]));
+					return;
+				}
+				socket.write(Buffer.from([0, 0, 0, 0]));
 				state = "init";
 				continue;
 			}

@@ -128,7 +128,7 @@ export function RfbView({
 					<Stack gap="small">
 						<Text>
 							{asked.includes("username")
-								? "Log in with an account on the Mac (it stays on this page)."
+								? "Log in with an account on the Mac (it stays on this page). To skip this from now on, run `pi-roam-remote-desktop login` on the Mac."
 								: "Screen Sharing's VNC password, from System Settings → Sharing → Screen Sharing (it stays on this page)."}
 						</Text>
 						{asked.includes("username") && (
