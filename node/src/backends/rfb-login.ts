@@ -82,7 +82,7 @@ export async function signIn(socket: Socket, login: ScreenLogin, timeoutMs = 10_
 			throw new LoginError(`the VNC server offers no login the host can do (types ${types.join(", ")})`);
 		}
 		if ((await reader.read(4)).readUInt32BE(0) !== 0) {
-			throw new LoginError(`the VNC server refused the saved login: ${await reason(reader)}`, true);
+			throw new LoginError(`the VNC server refused the login: ${await reason(reader)}`, true);
 		}
 		return reader.rest();
 	} finally {

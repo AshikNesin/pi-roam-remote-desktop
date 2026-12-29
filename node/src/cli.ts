@@ -208,7 +208,9 @@ async function host(args: string[]): Promise<number> {
 		secretKey: key,
 		config,
 		backends: backendsOf(config, (message) =>
-			console.error(`${new Date().toLocaleTimeString()}  ${message}; asking the viewer for a login instead`),
+			console.error(
+				`${new Date().toLocaleTimeString()}  the saved login failed (${message}); asking the viewer instead`,
+			),
 		),
 		relay: values["no-relay"] ? "disabled" : "default",
 		onEvent: (event) => {

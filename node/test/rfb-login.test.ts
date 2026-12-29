@@ -117,7 +117,7 @@ describe("a saved login", () => {
 		viewer.send(VERSION);
 		assert.deepEqual(await viewer.read(2), [1, 30]);
 		assert.equal(viewer.failures.length, 1);
-		assert.match(viewer.failures[0]!, /refused the saved login/);
+		assert.match(viewer.failures[0]!, /refused the login/);
 	});
 });
 
