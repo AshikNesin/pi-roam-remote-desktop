@@ -6,8 +6,9 @@ hole-punched where it can be, relayed where it can't, no port forwarding and no 
 
 ## The kind
 
-`pi-roam-remote-desktop.screen`. Made from the pairing code `pi-roam-remote-desktop pair` prints on the machine; the make pairs
-(the machine's person confirms, both sides show the same four words).
+`pi-roam-remote-desktop.screen`. The New Screen form shows one command with an invite in it
+(`npx pi-roam-remote-desktop setup rd1-…`). Run it on the machine; when it says it's waiting, press Make, and the two
+are paired. The form also takes a pairing code printed by `pi-roam-remote-desktop pair`.
 
 | Tick | Rung | Gives |
 | --- | --- | --- |
@@ -19,7 +20,8 @@ The host enforces the same split: a watcher's input is dropped there, not just i
 ## How it shows the screen
 
 VNC through noVNC: the host's own VNC server (macOS Screen Sharing), loopback only. Watching filters the RFB stream
-so no input message reaches the server.
+so no input message reaches the server. With a login saved on the machine (`pi-roam-remote-desktop login`), the host
+signs in itself and the page asks for nothing.
 
 ## Agents' tools
 
